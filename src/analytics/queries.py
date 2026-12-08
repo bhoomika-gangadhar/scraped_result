@@ -1,0 +1,652 @@
+"""DuckDB analytical queries for Country, Continent, World, and Comments stats."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pandas as pd
+
+from src.db import get_connection
+
+
+def _platform_clause(platform: str | None, alias: str = "") -> tuple[str, list[str]]:
+    if not platform or platform.lower() == "all":
+        return "", []
+    col = f"{alias}.platform" if alias else "platform"
+    return f"WHERE {col} = ?", [platform.lower()]
+
+
+def get_world_category_stats(db_path: Path, platform: str | None = None) -> pd.DataFrame:
+    """Category-level viewership, share %, and engagement across the whole world."""
+    where_sql, params = _platform_clause(platform)
+    sql = f"""
+    WITH base AS (
+        SELECT
+            unified_category,
+            COUNT(*) AS content_items,
+            SUM(views) AS total_views,
+            SUM(likes) AS total_likes,
+            SUM(comments_count) AS total_comments,
+            SUM(shares) AS total_shares,
+            SUM(CASE WHEN content_format = 'short_video' THEN views ELSE 0 END) AS short_video_views
+        FROM vw_content_enriched
+        {where_sql}
+        GROUP BY unified_category
+    ),
+    totals AS (
+        SELECT NULLIF(SUM(total_views), 0) AS grand_views FROM base
+    )
+    SELECT
+        b.unified_category,
+        b.content_items,
+        b.total_views,
+        ROUND(b.total_views * 100.0 / t.grand_views, 2) AS world_view_share_pct,
+        ROUND(b.short_video_views * 100.0 / NULLIF(b.total_views, 0), 2) AS short_video_share_pct,
+        b.total_likes,
+        b.total_comments,
+        b.total_shares,
+        ROUND((b.total_likes + b.total_comments + b.total_shares) * 100.0 / NULLIF(b.total_views, 0), 3)
+            AS engagement_rate_pct
+    FROM base b
+    CROSS JOIN totals t
+    ORDER BY b.total_views DESC;
+    """
+    with get_connection(db_path) as con:
+        return con.execute(sql, params).df()
+
+
+def get_continent_category_stats(db_path: Path, platform: str | None = None) -> pd.DataFrame:
+    """Continent x Category viewership share and Over-Index vs World share."""
+    where_sql, params = _platform_clause(platform)
+    sql = f"""
+    WITH world_cat AS (
+        SELECT
+            unified_category,
+            SUM(views) * 100.0 / NULLIF(SUM(SUM(views)) OVER (), 0) AS world_share_pct
+        FROM vw_content_enriched
+        {where_sql}
+        GROUP BY unified_category
+    ),
+    cont_cat AS (
+        SELECT
+            continent,
+            unified_category,
+            COUNT(*) AS content_items,
+            SUM(views) AS total_views,
+            SUM(likes) AS total_likes,
+            SUM(comments_count) AS total_comments
+        FROM vw_content_enriched
+        {where_sql}
+        GROUP BY continent, unified_category
+    ),
+    cont_tot AS (
+        SELECT continent, NULLIF(SUM(total_views), 0) AS cont_views
+        FROM cont_cat
+        GROUP BY continent
+    )
+    SELECT
+        cc.continent,
+        cc.unified_category,
+        cc.content_items,
+        cc.total_views,
+        ROUND(cc.total_views * 100.0 / ct.cont_views, 2) AS continent_share_pct,
+        ROUND(wc.world_share_pct, 2) AS world_share_pct,
+        ROUND((cc.total_views * 100.0 / ct.cont_views) / NULLIF(wc.world_share_pct, 0), 2)
+            AS over_index_vs_world,
+        ROUND((cc.total_likes + cc.total_comments) * 100.0 / NULLIF(cc.total_views, 0), 3)
+            AS engagement_rate_pct
+    FROM cont_cat cc
+    JOIN cont_tot ct ON cc.continent = ct.continent
+    JOIN world_cat wc ON cc.unified_category = wc.unified_category
+    ORDER BY cc.continent, cc.total_views DESC;
+    """
+    with get_connection(db_path) as con:
+        return con.execute(sql, params * 2).df()
+
+
+def get_country_category_stats(
+    db_path: Path,
+    platform: str | None = None,
+    continent: str | None = None,
+    country_code: str | None = None,
+) -> pd.DataFrame:
+    """Country x Category viewership, share %, and Over-Index vs World."""
+    plat_where, plat_params = _platform_clause(platform)
+    filters = []
+    filter_params: list[str] = []
+    if platform and platform.lower() != "all":
+        filters.append("platform = ?")
+        filter_params.append(platform.lower())
+    if continent and continent.lower() != "all":
+        filters.append("continent = ?")
+        filter_params.append(continent)
+    if country_code and country_code.lower() != "all":
+        filters.append("country_code = ?")
+        filter_params.append(country_code.upper())
+
+    extra_where = ("WHERE " + " AND ".join(filters)) if filters else ""
+    sql = f"""
+    WITH world_cat AS (
+        SELECT
+            unified_category,
+            SUM(views) * 100.0 / NULLIF(SUM(SUM(views)) OVER (), 0) AS world_share_pct
+        FROM vw_content_enriched
+        {plat_where}
+        GROUP BY unified_category
+    ),
+    country_cat AS (
+        SELECT
+            country_code,
+            country_name,
+            continent,
+            unified_category,
+            COUNT(*) AS content_items,
+            SUM(views) AS total_views,
+            SUM(likes) AS total_likes,
+            SUM(comments_count) AS total_comments,
+            SUM(shares) AS total_shares
+        FROM vw_content_enriched
+        {extra_where}
+        GROUP BY country_code, country_name, continent, unified_category
+    ),
+    country_tot AS (
+        SELECT country_code, NULLIF(SUM(total_views), 0) AS c_views
+        FROM country_cat
+        GROUP BY country_code
+    )
+    SELECT
+        cc.country_code,
+        cc.country_name,
+        cc.continent,
+        cc.unified_category,
+        cc.content_items,
+        cc.total_views,
+        ROUND(cc.total_views * 100.0 / ct.c_views, 2) AS country_share_pct,
+        ROUND(wc.world_share_pct, 2) AS world_share_pct,
+        ROUND((cc.total_views * 100.0 / ct.c_views) / NULLIF(wc.world_share_pct, 0), 2)
+            AS over_index_vs_world,
+        ROUND((cc.total_likes + cc.total_comments + cc.total_shares) * 100.0 / NULLIF(cc.total_views, 0), 3)
+            AS engagement_rate_pct
+    FROM country_cat cc
+    JOIN country_tot ct ON cc.country_code = ct.country_code
+    JOIN world_cat wc ON cc.unified_category = wc.unified_category
+    ORDER BY cc.continent, cc.country_name, cc.total_views DESC;
+    """
+    with get_connection(db_path) as con:
+        return con.execute(sql, plat_params + filter_params).df()
+
+
+def get_platform_summary(db_path: Path) -> pd.DataFrame:
+    """High-level volume comparison across YouTube, Instagram, and Facebook."""
+    sql = """
+    SELECT
+        platform,
+        COUNT(DISTINCT country_code) AS countries_covered,
+        COUNT(*) AS content_items,
+        SUM(views) AS total_views,
+        SUM(likes) AS total_likes,
+        SUM(comments_count) AS total_comments,
+        SUM(shares) AS total_shares,
+        ROUND((SUM(likes) + SUM(comments_count) + SUM(shares)) * 100.0 / NULLIF(SUM(views), 0), 3)
+            AS avg_engagement_rate_pct
+    FROM vw_content_enriched
+    GROUP BY platform
+    ORDER BY total_views DESC;
+    """
+    with get_connection(db_path) as con:
+        return con.execute(sql).df()
+
+
+def get_comments_summary(
+    db_path: Path,
+    group_by: str = "continent",
+    platform: str | None = None,
+    country_code: str | None = None,
+) -> pd.DataFrame:
+    """Aggregate sentiment and intent metrics by continent, country, category, content_type, or platform."""
+    allowed = {
+        "continent": "continent",
+        "country": "country_code, country_name, continent",
+        "category": "unified_category",
+        "content_type": "content_format",
+        "platform": "platform",
+        "geo_category": "continent, country_code, unified_category",
+    }
+    group_cols = allowed.get(group_by, "continent")
+
+    filters = ["sentiment_label IS NOT NULL"]
+    params: list[str] = []
+    if platform and platform.lower() != "all":
+        filters.append("platform = ?")
+        params.append(platform.lower())
+    if country_code and country_code.lower() != "all":
+        filters.append("country_code = ?")
+        params.append(country_code.upper())
+    where_sql = "WHERE " + " AND ".join(filters)
+
+    sql = f"""
+    SELECT
+        {group_cols},
+        COUNT(*) AS analyzed_comments,
+        ROUND(SUM(CASE WHEN sentiment_label = 'positive' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2) AS positive_pct,
+        ROUND(SUM(CASE WHEN sentiment_label = 'neutral' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2) AS neutral_pct,
+        ROUND(SUM(CASE WHEN sentiment_label = 'negative' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2) AS negative_pct,
+        ROUND(AVG(sentiment_score), 3) AS avg_sentiment_score,
+        ROUND(
+            SUM(sentiment_score * LN(1.0 + GREATEST(comment_likes, 0)))
+            / NULLIF(SUM(LN(1.0 + GREATEST(comment_likes, 0))), 0),
+            3
+        ) AS like_weighted_sentiment,
+        ROUND(SUM(CASE WHEN comment_intent = 'praise' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2) AS praise_pct,
+        ROUND(SUM(CASE WHEN comment_intent = 'question' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2) AS question_pct,
+        ROUND(SUM(CASE WHEN comment_intent = 'criticism' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2) AS criticism_pct,
+        ROUND(SUM(CASE WHEN comment_intent = 'humor' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2) AS humor_pct,
+        ROUND(SUM(CASE WHEN comment_intent = 'debate' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2) AS debate_pct,
+        ROUND(SUM(CASE WHEN comment_intent = 'spam' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2) AS spam_pct
+    FROM vw_comments_enriched
+    {where_sql}
+    GROUP BY {group_cols}
+    ORDER BY analyzed_comments DESC;
+    """
+    with get_connection(db_path) as con:
+        return con.execute(sql, params).df()
+
+
+def get_top_content(db_path: Path, platform: str | None = None, limit: int = 100) -> pd.DataFrame:
+    """Return top-viewed content items with geography and category metadata."""
+    where_sql, params = _platform_clause(platform)
+    sql = f"""
+    SELECT
+        platform,
+        continent,
+        country_code,
+        country_name,
+        unified_category,
+        content_format,
+        target_age_group,
+        language,
+        title,
+        creator_name,
+        views,
+        likes,
+        comments_count,
+        shares,
+        engagement_rate_pct,
+        published_at,
+        is_demo
+    FROM vw_content_enriched
+    {where_sql}
+    ORDER BY views DESC
+    LIMIT ?;
+    """
+    with get_connection(db_path) as con:
+        return con.execute(sql, params + [limit]).df()
+
+
+def _build_scope_where(
+    scope: str = "world",
+    platform: str | None = None,
+    continent: str | None = None,
+) -> tuple[str, list[str]]:
+    """Build WHERE clause and parameters for india, continent, or world scopes."""
+    filters: list[str] = []
+    params: list[str] = []
+    if scope == "india":
+        filters.append("country_code = 'IN'")
+    elif continent and continent.lower() != "all":
+        filters.append("continent = ?")
+        params.append(continent)
+
+    if platform and platform.lower() != "all":
+        filters.append("platform = ?")
+        params.append(platform.lower())
+
+    return ("WHERE " + " AND ".join(filters)) if filters else "", params
+
+
+def get_trending_vs_most_viewed_summary(
+    db_path: Path,
+    scope: str = "world",
+    group_by: str = "category",
+    platform: str | None = None,
+    continent: str | None = None,
+) -> pd.DataFrame:
+    """Compare Most Viewed vs. Trending metrics by content_type, category, or both.
+
+    Supports scope='india', scope='continent' (all or one continent), and scope='world'.
+    """
+    dim_map = {
+        "category": ["unified_category"],
+        "content_type": ["content_format"],
+        "both": ["content_format", "unified_category"],
+    }
+    dims = dim_map.get(group_by, ["unified_category"])
+    where_sql, params = _build_scope_where(scope=scope, platform=platform, continent=continent)
+
+    if scope == "continent":
+        geo_select = "continent AS region"
+        geo_group = ["continent"]
+        partition_expr = "PARTITION BY region"
+    elif scope == "india":
+        geo_select = "'India' AS region"
+        geo_group = []
+        partition_expr = ""
+    else:
+        geo_select = "'World' AS region"
+        geo_group = []
+        partition_expr = ""
+
+    group_cols = geo_group + dims
+    group_sql = ", ".join(group_cols)
+    dim_select = ", ".join(dims)
+    over_clause = f"OVER ({partition_expr})" if partition_expr else "OVER ()"
+
+    sql = f"""
+    WITH agg AS (
+        SELECT
+            {geo_select},
+            {dim_select},
+            COUNT(*) AS content_items,
+            SUM(views) AS total_views,
+            ROUND(AVG(views), 0) AS avg_views_per_item,
+            SUM(likes) AS total_likes,
+            SUM(comments_count) AS total_comments,
+            SUM(shares) AS total_shares,
+            COUNT(*) FILTER (WHERE trending_rank IS NOT NULL AND trending_rank <= 10) AS top10_trending_items,
+            ROUND(AVG(trending_rank), 2) AS avg_trending_rank,
+            MIN(trending_rank) AS best_trending_rank,
+            ROUND((SUM(likes) + SUM(comments_count) + SUM(shares)) * 100.0 / NULLIF(SUM(views), 0), 3)
+                AS engagement_rate_pct
+        FROM vw_content_enriched
+        {where_sql}
+        GROUP BY {group_sql}
+    ),
+    ranked AS (
+        SELECT
+            *,
+            ROUND(total_views * 100.0 / NULLIF(SUM(total_views) {over_clause}, 0), 2) AS view_share_pct,
+            ROUND(content_items * 100.0 / NULLIF(SUM(content_items) {over_clause}, 0), 2) AS trending_share_pct,
+            DENSE_RANK() OVER (
+                {partition_expr + ' ' if partition_expr else ''}ORDER BY total_views DESC
+            ) AS most_viewed_rank,
+            DENSE_RANK() OVER (
+                {partition_expr + ' ' if partition_expr else ''}
+                ORDER BY COALESCE(avg_trending_rank, 9999.0) ASC, content_items DESC, total_views DESC
+            ) AS trending_rank_order
+        FROM agg
+    )
+    SELECT
+        region,
+        {dim_select},
+        content_items,
+        total_views,
+        avg_views_per_item,
+        view_share_pct,
+        most_viewed_rank,
+        top10_trending_items,
+        best_trending_rank,
+        avg_trending_rank,
+        trending_share_pct,
+        trending_rank_order,
+        (most_viewed_rank - trending_rank_order) AS trending_vs_views_delta,
+        total_likes,
+        total_comments,
+        total_shares,
+        engagement_rate_pct
+    FROM ranked
+    ORDER BY region, most_viewed_rank ASC, trending_rank_order ASC;
+    """
+    with get_connection(db_path) as con:
+        return con.execute(sql, params).df()
+
+
+def get_ranked_content_comparison(
+    db_path: Path,
+    scope: str = "india",
+    sort_by: str = "most_viewed",
+    platform: str | None = None,
+    continent: str | None = None,
+    limit: int = 100,
+) -> pd.DataFrame:
+    """Return individual items ranked by both Trending order and Most Viewed order."""
+    where_sql, params = _build_scope_where(scope=scope, platform=platform, continent=continent)
+    order_clause = (
+        "COALESCE(trending_rank, 9999) ASC, views DESC"
+        if sort_by == "trending"
+        else "views DESC, COALESCE(trending_rank, 9999) ASC"
+    )
+    sql = f"""
+    SELECT
+        DENSE_RANK() OVER (ORDER BY views DESC) AS most_viewed_rank,
+        trending_rank,
+        platform,
+        continent,
+        country_code,
+        country_name,
+        content_format,
+        unified_category,
+        raw_category,
+        target_age_group,
+        language,
+        title,
+        creator_name,
+        views,
+        likes,
+        comments_count,
+        shares,
+        engagement_rate_pct,
+        published_at
+    FROM vw_content_enriched
+    {where_sql}
+    ORDER BY {order_clause}
+    LIMIT ?;
+    """
+    with get_connection(db_path) as con:
+        return con.execute(sql, params + [limit]).df()
+
+
+def get_india_language_stats(db_path: Path, platform: str | None = None) -> pd.DataFrame:
+    """Break down India content and viewership by language."""
+    where_sql, params = _build_scope_where(scope="india", platform=platform)
+    sql = f"""
+    WITH base AS (
+        SELECT
+            COALESCE(NULLIF(language, ''), 'unknown') AS language,
+            COUNT(*) AS content_items,
+            SUM(views) AS total_views,
+            SUM(likes) AS total_likes,
+            SUM(comments_count) AS total_comments,
+            ROUND(AVG(trending_rank), 2) AS avg_trending_rank
+        FROM vw_content_enriched
+        {where_sql}
+        GROUP BY COALESCE(NULLIF(language, ''), 'unknown')
+    )
+    SELECT
+        language,
+        content_items,
+        total_views,
+        ROUND(total_views * 100.0 / NULLIF(SUM(total_views) OVER (), 0), 2) AS india_view_share_pct,
+        avg_trending_rank,
+        total_likes,
+        total_comments,
+        ROUND((total_likes + total_comments) * 100.0 / NULLIF(total_views, 0), 3) AS engagement_rate_pct
+    FROM base
+    ORDER BY total_views DESC;
+    """
+    with get_connection(db_path) as con:
+        return con.execute(sql, params).df()
+
+
+def get_sample_comments(
+    db_path: Path,
+    platform: str | None = None,
+    country_code: str | None = None,
+    limit: int = 100,
+) -> pd.DataFrame:
+    """Return enriched sample comments for dashboard inspection."""
+    filters = []
+    params: list[str | int] = []
+    if platform and platform.lower() != "all":
+        filters.append("platform = ?")
+        params.append(platform.lower())
+    if country_code and country_code.lower() != "all":
+        filters.append("country_code = ?")
+        params.append(country_code.upper())
+    where_sql = ("WHERE " + " AND ".join(filters)) if filters else ""
+
+    sql = f"""
+    SELECT
+        platform,
+        continent,
+        country_code,
+        unified_category,
+        comment_text,
+        comment_likes,
+        detected_language,
+        sentiment_label,
+        sentiment_score,
+        comment_intent,
+        analysis_source
+    FROM vw_comments_enriched
+    {where_sql}
+    ORDER BY comment_likes DESC
+    LIMIT ?;
+    """
+    with get_connection(db_path) as con:
+        return con.execute(sql, params + [limit]).df()
+
+
+def get_age_group_stats(
+    db_path: Path,
+    scope: str = "world",
+    group_by: str = "age_category",
+    platform: str | None = None,
+    continent: str | None = None,
+) -> pd.DataFrame:
+    """Aggregate viewership, share %, and comment sentiment by inferred Target Age Group."""
+    where_sql, params = _build_scope_where(scope=scope, platform=platform, continent=continent)
+    geo_col = (
+        "continent AS region"
+        if scope == "continent"
+        else ("'India' AS region" if scope == "india" else "'World' AS region")
+    )
+    geo_group = ["continent"] if scope == "continent" else []
+
+    if group_by == "age_only":
+        dims = ["target_age_group"]
+    elif group_by == "age_country":
+        dims = ["country_code", "country_name", "target_age_group"]
+    else:
+        dims = ["target_age_group", "unified_category"]
+
+    group_sql = ", ".join(geo_group + dims)
+    dim_select = ", ".join(dims)
+    partition_clause = "PARTITION BY region" if scope == "continent" else ""
+    over_clause = f"OVER ({partition_clause})" if partition_clause else "OVER ()"
+
+    sql = f"""
+    WITH comment_agg AS (
+        SELECT
+            content_pk,
+            COUNT(*) FILTER (WHERE sentiment_label IS NOT NULL) AS analyzed_comments,
+            AVG(sentiment_score) FILTER (WHERE sentiment_label IS NOT NULL) AS avg_sentiment_score,
+            SUM(CASE WHEN sentiment_label = 'positive' THEN 1 ELSE 0 END) AS pos_cnt,
+            SUM(CASE WHEN sentiment_label = 'negative' THEN 1 ELSE 0 END) AS neg_cnt
+        FROM fact_comments
+        GROUP BY content_pk
+    ),
+    base AS (
+        SELECT
+            {geo_col},
+            {dim_select},
+            COUNT(*) AS content_items,
+            SUM(c.views) AS total_views,
+            SUM(c.likes) AS total_likes,
+            SUM(c.comments_count) AS total_comments,
+            SUM(c.shares) AS total_shares,
+            SUM(CASE WHEN c.content_format = 'short_video' THEN c.views ELSE 0 END) AS short_views,
+            COALESCE(SUM(ca.analyzed_comments), 0) AS analyzed_comments,
+            ROUND(
+                SUM(COALESCE(ca.pos_cnt, 0)) * 100.0 / NULLIF(SUM(COALESCE(ca.analyzed_comments, 0)), 0),
+                2
+            ) AS positive_comment_pct,
+            ROUND(
+                SUM(COALESCE(ca.neg_cnt, 0)) * 100.0 / NULLIF(SUM(COALESCE(ca.analyzed_comments, 0)), 0),
+                2
+            ) AS negative_comment_pct
+        FROM vw_content_enriched c
+        LEFT JOIN comment_agg ca ON c.content_pk = ca.content_pk
+        {where_sql}
+        GROUP BY {group_sql}
+    )
+    SELECT
+        region,
+        {dim_select},
+        content_items,
+        total_views,
+        ROUND(total_views * 100.0 / NULLIF(SUM(total_views) {over_clause}, 0), 2) AS view_share_pct,
+        ROUND(short_views * 100.0 / NULLIF(total_views, 0), 2) AS short_video_share_pct,
+        total_likes,
+        total_comments,
+        total_shares,
+        ROUND((total_likes + total_comments + total_shares) * 100.0 / NULLIF(total_views, 0), 3)
+            AS engagement_rate_pct,
+        analyzed_comments,
+        positive_comment_pct,
+        negative_comment_pct
+    FROM base
+    ORDER BY region, total_views DESC;
+    """
+    with get_connection(db_path) as con:
+        return con.execute(sql, params).df()
+
+
+def get_side_by_side_category_ranks(
+    db_path: Path,
+    scope: str = "world",
+    platform: str | None = None,
+    continent: str | None = None,
+) -> pd.DataFrame:
+    """Return Rank #1..N side-by-side comparison of Most Watched vs. Trending categories."""
+    summary = get_trending_vs_most_viewed_summary(
+        db_path, scope=scope, group_by="category", platform=platform, continent=continent
+    )
+    if summary.empty:
+        return summary
+
+    frames: list[pd.DataFrame] = []
+    for region_name, grp in summary.groupby("region", sort=True):
+        mv = (
+            grp.sort_values(["most_viewed_rank", "total_views"], ascending=[True, False])
+            [["most_viewed_rank", "unified_category", "total_views", "view_share_pct"]]
+            .reset_index(drop=True)
+            .rename(
+                columns={
+                    "most_viewed_rank": "Rank",
+                    "unified_category": "Most_Watched_Category",
+                    "total_views": "Most_Watched_Views",
+                    "view_share_pct": "View_Share_Pct",
+                }
+            )
+        )
+        tr = (
+            grp.sort_values(["trending_rank_order", "content_items"], ascending=[True, False])
+            [["unified_category", "avg_trending_rank", "top10_trending_items", "content_items"]]
+            .reset_index(drop=True)
+            .rename(
+                columns={
+                    "unified_category": "Trending_Category",
+                    "avg_trending_rank": "Avg_Trend_Pos",
+                    "top10_trending_items": "Top10_Trending_Items",
+                    "content_items": "Trending_Items_Count",
+                }
+            )
+        )
+        combined = pd.concat([mv, tr], axis=1)
+        combined.insert(0, "Region", region_name)
+        frames.append(combined)
+
+    return pd.concat(frames, ignore_index=True)
+
+
+

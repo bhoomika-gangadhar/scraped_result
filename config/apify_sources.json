@@ -1,0 +1,68 @@
+{
+  "facebook": [
+    {"url": "https://www.facebook.com/TSeriesMusic/", "name": "T-Series", "country_code": "IN", "raw_category": "music", "language": "hi"},
+    {"url": "https://www.facebook.com/IndianCricketTeam/", "name": "Indian Cricket Team", "country_code": "IN", "raw_category": "sports", "language": "en"},
+    {"url": "https://www.facebook.com/aajtak/", "name": "Aaj Tak", "country_code": "IN", "raw_category": "news", "language": "hi"},
+    {"url": "https://www.facebook.com/netflixindia/", "name": "Netflix India", "country_code": "IN", "raw_category": "entertainment", "language": "en"},
+    {"url": "https://www.facebook.com/TechnicalGuruji/", "name": "Technical Guruji", "country_code": "IN", "raw_category": "tech", "language": "hi"},
+    {"url": "https://www.facebook.com/CarryMinati/", "name": "CarryMinati", "country_code": "IN", "raw_category": "comedy", "language": "hi"},
+    {"url": "https://www.facebook.com/KhanAcademyIndia/", "name": "Khan Academy India", "country_code": "IN", "raw_category": "education", "language": "en"},
+    {"url": "https://www.facebook.com/KraftonIndiaEsports/", "name": "KRAFTON India Esports", "country_code": "IN", "raw_category": "gaming", "language": "en"},
+
+    {"url": "https://www.facebook.com/netflix/", "name": "Netflix", "country_code": "US", "raw_category": "entertainment", "language": "en"},
+    {"url": "https://www.facebook.com/NBA/", "name": "NBA", "country_code": "US", "raw_category": "sports", "language": "en"},
+    {"url": "https://www.facebook.com/IGN/", "name": "IGN", "country_code": "US", "raw_category": "gaming", "language": "en"},
+    {"url": "https://www.facebook.com/TED/", "name": "TED", "country_code": "US", "raw_category": "education", "language": "en"},
+    {"url": "https://www.facebook.com/Cocomelon/", "name": "CoComelon", "country_code": "US", "raw_category": "kids", "language": "en"},
+    {"url": "https://www.facebook.com/cnn/", "name": "CNN", "country_code": "US", "raw_category": "news", "language": "en"},
+
+    {"url": "https://www.facebook.com/bbcnews/", "name": "BBC News", "country_code": "GB", "raw_category": "news", "language": "en"},
+    {"url": "https://www.facebook.com/premierleague/", "name": "Premier League", "country_code": "GB", "raw_category": "sports", "language": "en"},
+    {"url": "https://www.facebook.com/dw.english/", "name": "DW News", "country_code": "DE", "raw_category": "news", "language": "en"},
+    {"url": "https://www.facebook.com/laliga/", "name": "LALIGA", "country_code": "ES", "raw_category": "sports", "language": "es"},
+
+    {"url": "https://www.facebook.com/PlayStation/", "name": "PlayStation", "country_code": "JP", "raw_category": "gaming", "language": "en"},
+    {"url": "https://www.facebook.com/samsungglobal/", "name": "Samsung", "country_code": "KR", "raw_category": "tech", "language": "en"},
+    {"url": "https://www.facebook.com/kompascom/", "name": "Kompas.com", "country_code": "ID", "raw_category": "news", "language": "id"},
+
+    {"url": "https://www.facebook.com/CBF/", "name": "Selecao Brasileira", "country_code": "BR", "raw_category": "sports", "language": "pt"},
+    {"url": "https://www.facebook.com/afaseleccion/", "name": "Seleccion Argentina", "country_code": "AR", "raw_category": "sports", "language": "es"},
+
+    {"url": "https://www.facebook.com/BBCNewsAfrica/", "name": "BBC News Africa", "country_code": "NG", "raw_category": "news", "language": "en"},
+    {"url": "https://www.facebook.com/Springboks/", "name": "Springboks", "country_code": "ZA", "raw_category": "sports", "language": "en"},
+    {"url": "https://www.facebook.com/cricketcomau/", "name": "Cricket Australia", "country_code": "AU", "raw_category": "sports", "language": "en"}
+  ],
+  "instagram": [
+    {"url": "https://www.instagram.com/tseries.official/", "name": "T-Series", "country_code": "IN", "raw_category": "music", "language": "hi"},
+    {"url": "https://www.instagram.com/indiancricketteam/", "name": "Team India", "country_code": "IN", "raw_category": "sports", "language": "en"},
+    {"url": "https://www.instagram.com/netflix_in/", "name": "Netflix India", "country_code": "IN", "raw_category": "entertainment", "language": "en"},
+    {"url": "https://www.instagram.com/technicalguruji/", "name": "Technical Guruji", "country_code": "IN", "raw_category": "tech", "language": "hi"},
+    {"url": "https://www.instagram.com/bhuvan.bam22/", "name": "Bhuvan Bam", "country_code": "IN", "raw_category": "comedy", "language": "hi"},
+    {"url": "https://www.instagram.com/physicswallah/", "name": "Physics Wallah", "country_code": "IN", "raw_category": "education", "language": "hi"},
+    {"url": "https://www.instagram.com/aajtak/", "name": "Aaj Tak", "country_code": "IN", "raw_category": "news", "language": "hi"},
+    {"url": "https://www.instagram.com/jonathangaming/", "name": "Jonathan Gaming", "country_code": "IN", "raw_category": "gaming", "language": "hi"},
+
+    {"url": "https://www.instagram.com/netflix/", "name": "Netflix", "country_code": "US", "raw_category": "entertainment", "language": "en"},
+    {"url": "https://www.instagram.com/nba/", "name": "NBA", "country_code": "US", "raw_category": "sports", "language": "en"},
+    {"url": "https://www.instagram.com/ign/", "name": "IGN", "country_code": "US", "raw_category": "gaming", "language": "en"},
+    {"url": "https://www.instagram.com/mkbhd/", "name": "MKBHD", "country_code": "US", "raw_category": "tech", "language": "en"},
+    {"url": "https://www.instagram.com/ted/", "name": "TED", "country_code": "US", "raw_category": "education", "language": "en"},
+    {"url": "https://www.instagram.com/kevinHart4real/", "name": "Kevin Hart", "country_code": "US", "raw_category": "comedy", "language": "en"},
+
+    {"url": "https://www.instagram.com/premierleague/", "name": "Premier League", "country_code": "GB", "raw_category": "sports", "language": "en"},
+    {"url": "https://www.instagram.com/bbcnews/", "name": "BBC News", "country_code": "GB", "raw_category": "news", "language": "en"},
+    {"url": "https://www.instagram.com/bundesliga/", "name": "Bundesliga", "country_code": "DE", "raw_category": "sports", "language": "de"},
+    {"url": "https://www.instagram.com/laliga/", "name": "LALIGA", "country_code": "ES", "raw_category": "sports", "language": "es"},
+
+    {"url": "https://www.instagram.com/playstation/", "name": "PlayStation", "country_code": "JP", "raw_category": "gaming", "language": "en"},
+    {"url": "https://www.instagram.com/bts.bighitofficial/", "name": "BTS", "country_code": "KR", "raw_category": "music", "language": "ko"},
+    {"url": "https://www.instagram.com/raffiahmad1717/", "name": "Raffi Ahmad", "country_code": "ID", "raw_category": "entertainment", "language": "id"},
+
+    {"url": "https://www.instagram.com/cbf_futebol/", "name": "CBF Futebol", "country_code": "BR", "raw_category": "sports", "language": "pt"},
+    {"url": "https://www.instagram.com/afaseleccion/", "name": "Seleccion Argentina", "country_code": "AR", "raw_category": "sports", "language": "es"},
+
+    {"url": "https://www.instagram.com/burnaboygram/", "name": "Burna Boy", "country_code": "NG", "raw_category": "music", "language": "en"},
+    {"url": "https://www.instagram.com/trevornoah/", "name": "Trevor Noah", "country_code": "ZA", "raw_category": "comedy", "language": "en"},
+    {"url": "https://www.instagram.com/australia/", "name": "Australia", "country_code": "AU", "raw_category": "lifestyle", "language": "en"}
+  ]
+}
