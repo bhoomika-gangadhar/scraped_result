@@ -915,30 +915,8 @@ with tab_all:
         ak3.metric("Combined Comments", f"{ap_comments:,}")
         ak4.metric("Combined Shares", f"{ap_shares:,}")
 
-        st.markdown(f"### 1. Platform Comparison: YouTube vs. Facebook vs. Instagram ({all_scope.title()} · {all_year_label})")
-        pc1, pc2 = st.columns(2)
-        with pc1:
-            fig_plat_bar = px.bar(
-                plat_scoped_df,
-                x="platform",
-                y="total_views",
-                color="avg_engagement_rate_pct",
-                hover_data=["total_likes", "total_comments", "total_shares"],
-                title=f"Total Views & Engagement Rate by Platform ({all_scope.title()} · {all_year_label})",
-            )
-            st.plotly_chart(fig_plat_bar, use_container_width=True)
-        with pc2:
-            fig_plat_pie = px.pie(
-                plat_scoped_df,
-                names="platform",
-                values="total_views",
-                title=f"Viewership Share Across All 3 Platforms ({all_scope.title()} · {all_year_label})",
-            )
-            st.plotly_chart(fig_plat_pie, use_container_width=True)
-        _render_clean_df(plat_scoped_df, use_container_width=True)
-
     st.divider()
-    st.markdown(f"### 2. Combined Yearly Cohort Assessment ({all_scope.title()} · {all_year_label})")
+    st.markdown(f"### 1. Combined Yearly Cohort Assessment ({all_scope.title()} · {all_year_label})")
     all_winners_df = get_yearly_cohort_winners(db_path, scope=all_scope, top_n=all_top_n, platform=None)
     all_cohort_df = get_yearly_cohort_assessment(
         db_path, scope=all_scope, top_n=all_top_n, year=all_year_arg, platform=None
@@ -991,7 +969,7 @@ with tab_all:
         _render_clean_df(all_cohort_df, use_container_width=True)
 
     st.divider()
-    st.markdown(f"### 3. Cross-Platform Category & Format Benchmarks ({all_scope.title()})")
+    st.markdown(f"### 2. Cross-Platform Category & Format Benchmarks ({all_scope.title()})")
     all_cat_comp = get_trending_vs_most_viewed_summary(
         db_path, scope=all_scope, group_by="category", platform=None
     )
@@ -1029,7 +1007,7 @@ with tab_all:
         )
 
     st.divider()
-    st.markdown(f"### 4. Combined Top Creators & Comment Sentiment ({all_scope.title()} · {all_year_label})")
+    st.markdown(f"### 3. Combined Top Creators & Comment Sentiment ({all_scope.title()} · {all_year_label})")
     all_creators_df = get_top_creators(
         db_path, scope=all_scope, platform=None, year=all_year_arg, limit=25
     )
@@ -1066,7 +1044,7 @@ with tab_all:
         _render_clean_df(all_creators_df, use_container_width=True)
 
     st.divider()
-    st.markdown("### 5. Download Multi-Sheet Excel (.xlsx) Reports")
+    st.markdown("### 4. Download Multi-Sheet Excel (.xlsx) Reports")
     export_dir = BASE_DIR / "data" / "exports"
     export_specs = [
         ("Combined Global + India", "global_content_report.xlsx", None, False),
