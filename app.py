@@ -1,4 +1,4 @@
-"""Interactive Streamlit Dashboard for India, Continents, and World Content + Comments Analytics."""
+"""Interactive Streamlit Dashboard for YouTube, Facebook, Instagram, and Combined All-Platform Analytics."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from src.analytics.excel_export import export_excel_report, export_india_excel_r
 from src.analytics.queries import (
     get_age_group_stats,
     get_comments_summary,
-    get_continent_category_stats,
     get_country_category_stats,
     get_historical_yearly_stats,
     get_india_language_stats,
@@ -33,9 +32,13 @@ from src.analytics.queries import (
 )
 from src.collectors.demo_seed import seed_demo_data
 from src.config import BASE_DIR, Settings, load_countries
-from src.db import get_connection, init_db
+from src.db import init_db
 
-st.set_page_config(page_title="Global & India Content Analytics", layout="wide")
+st.set_page_config(
+    page_title="Global & India Content Analytics",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
 
 settings = Settings()
 db_path = settings.duckdb_path
@@ -49,39 +52,20 @@ def _ensure_db_initialized(path_str: str) -> bool:
 
 _ensure_db_initialized(str(db_path))
 
-st.title("India, Continents & World Content Consumption Analytics")
-st.caption("Most Viewed vs. Trending Content Types, Categories, Age Groups & Multilingual Comments")
+st.title("India & World Social Content Analytics")
+st.caption("Dedicated views for YouTube, Facebook, Instagram, and Combined All-Platform Benchmarks")
 
-with st.sidebar:
-    st.header("Controls & Filters")
-    has_local_keys = bool(
-        settings.youtube_api_key or settings.apify_api_token or settings.anthropic_api_key
-    )
-    if has_local_keys:
-        with st.expander("Admin / Demo Data Tools", expanded=False):
-            if st.button("Load / Refresh Demo Data"):
-                res = seed_demo_data(db_path)
-                st.success(f"Loaded {res['content_rows']} content items & {res['comment_rows']} comments.")
-            if st.button("Clear Demo Rows (Live Only)"):
-                with get_connection(db_path) as con:
-                    con.execute("DELETE FROM fact_comments WHERE is_demo = TRUE; DELETE FROM fact_content WHERE is_demo = TRUE;")
-                st.success("Demo rows removed.")
-
-    platform_choice = st.selectbox("Platform", ["all", "youtube", "instagram", "facebook"], index=0)
-    countries = load_countries()
-    country_options = ["all"] + [f"{c['country_code']} - {c['country_name']}" for c in countries]
-    default_idx = next((i for i, x in enumerate(country_options) if x.startswith("IN -")), 0)
-    country_label = st.selectbox("Country (Deep-Dive)", country_options, index=default_idx)
-    country_code = "all" if country_label == "all" else country_label.split(" - ")[0]
-
-plat_arg = None if platform_choice == "all" else platform_choice
-world_df = get_world_category_stats(db_path, platform=plat_arg)
+world_df = get_world_category_stats(db_path, platform=None)
 
 if world_df.empty:
     st.info(
-        "Your DuckDB database is currently empty. Click **Load / Refresh Demo Data** in the sidebar "
-        "to explore the dashboard right away, or run `python -m src.pipeline collect-youtube`."
+        "Your DuckDB database is currently empty. Run `python -m src.pipeline collect-youtube` "
+        "or load demo data below."
     )
+    if st.button("Load Demo Data"):
+        res = seed_demo_data(db_path)
+        st.success(f"Loaded {res['content_rows']} content items & {res['comment_rows']} comments.")
+        st.rerun()
     st.stop()
 
 plat_summary = get_platform_summary(db_path)
@@ -95,26 +79,11 @@ m2.metric("World Content Items", f"{total_items:,}")
 m3.metric("Top World Category", top_category)
 m4.metric("Platforms Active", f"{len(plat_summary)}")
 
-tab_cohort, tab_india, tab_fb, tab_ig, tab_creators, tab_scitech, tab_mv_trend, tab_age, tab_world, tab_country, tab_comments, tab_export = st.tabs(
-    [
-        "Yearly Cohort Analysis",
-        "India Statistics",
-        "Facebook",
-        "Instagram",
-        "Top Creators",
-        "Science & Tech Topics",
-        "Most Viewed vs. Trending",
-        "Age Groups",
-        "World Overview",
-        "Country Deep-Dive",
-        "Comments Analysis",
-        "Excel Exports",
-    ]
-)
+tab_yt, tab_fb, tab_ig, tab_all = st.tabs(["YouTube", "Facebook", "Instagram", "All Platforms"])
 
 
-def _render_platform_tab(platform_name: str) -> None:
-    """Render Meta-native Viewership, Engagement, and Format (Reels vs Posts) analytics."""
+def _render_meta_tab(platform_name: str) -> None:
+    """Render Meta-native Viewership, Engagement, Format (Reels vs Posts), Creators, and Sentiment."""
     label = platform_name.title()
     st.subheader(f"{label} Viewership, Format & Engagement Analytics")
     st.caption(
@@ -122,7 +91,7 @@ def _render_platform_tab(platform_name: str) -> None:
         "Shares, and Format comparison (Reels vs. Long Video vs. Image/Carousel Posts)."
     )
 
-    ctrl_col1, ctrl_col2 = st.columns([1, 1])
+    ctrl_col1, ctrl_col2 = st.columns(2)
     with ctrl_col1:
         scope_sel = st.radio(
             f"{label} Scope",
@@ -159,8 +128,8 @@ def _render_platform_tab(platform_name: str) -> None:
 
     if fmt_df.empty:
         st.info(
-            f"No {label} records found for `{scope_sel}`. Run `python -m src.pipeline collect-apify "
-            f"--platform {platform_name}` or switch geography scope."
+            f"No {label} records loaded for `{scope_sel}` (`{year_label}`). "
+            "Switch scope/year or collect data first."
         )
         return
 
@@ -198,7 +167,7 @@ def _render_platform_tab(platform_name: str) -> None:
             fmt_df,
             x="format_label",
             y="total_views",
-            color="region" if scope_sel == "continent" else "engagement_rate_on_views_pct",
+            color="engagement_rate_on_views_pct",
             barmode="group",
             hover_data=["avg_views_per_video", "items_count"],
             title=f"{label}: Video/Reel Views & Engagement Rate by Format",
@@ -213,7 +182,7 @@ def _render_platform_tab(platform_name: str) -> None:
             cat_df,
             x="unified_category",
             y="total_views",
-            color="region" if scope_sel == "continent" else "engagement_rate_on_views_pct",
+            color="engagement_rate_on_views_pct",
             barmode="group",
             hover_data=["avg_views_per_video", "total_likes", "total_comments"],
             title=f"{label}: Which Category Gets More Views?",
@@ -267,8 +236,18 @@ def _render_platform_tab(platform_name: str) -> None:
         st.dataframe(cr_meta_df, use_container_width=True)
 
     st.markdown(f"### 4. {label} Comments Sentiment")
-    cm_country = get_comments_summary(db_path, group_by="country", platform=platform_name)
-    cm_cat = get_comments_summary(db_path, group_by="category", platform=platform_name)
+    cm_country = get_comments_summary(
+        db_path,
+        group_by="country",
+        platform=platform_name,
+        country_code="IN" if scope_sel == "india" else None,
+    )
+    cm_cat = get_comments_summary(
+        db_path,
+        group_by="category",
+        platform=platform_name,
+        country_code="IN" if scope_sel == "india" else None,
+    )
 
     c1, c2 = st.columns(2)
     with c1:
@@ -295,651 +274,598 @@ def _render_platform_tab(platform_name: str) -> None:
         st.dataframe(cm_cat, use_container_width=True)
 
 
-with tab_india:
-    st.subheader("Separate India Statistics (Trending vs. Most Viewed)")
-    in_cat = get_trending_vs_most_viewed_summary(db_path, scope="india", group_by="category", platform=plat_arg)
-    in_type = get_trending_vs_most_viewed_summary(db_path, scope="india", group_by="content_type", platform=plat_arg)
-    in_both = get_trending_vs_most_viewed_summary(db_path, scope="india", group_by="both", platform=plat_arg)
+with tab_yt:
+    st.subheader("YouTube Analytics: Historical Trends, Creators, Science & Tech, Demographics & Sentiment")
+    yt_c1, yt_c2 = st.columns(2)
+    with yt_c1:
+        yt_scope = st.radio("YouTube Scope", ["india", "world"], horizontal=True, key="yt_scope")
+    yt_years = get_platform_years(db_path, platform="youtube", scope=yt_scope)
+    yt_year_opts: list[str | int] = ["All Years"] + yt_years
+    with yt_c2:
+        yt_year_sel = st.selectbox(
+            "YouTube Year (Cohort & Top Creators)",
+            yt_year_opts,
+            index=0,
+            key="yt_year",
+        )
+    yt_year_arg: int | None = None if yt_year_sel == "All Years" else int(yt_year_sel)
+    yt_year_label = "All Years" if yt_year_arg is None else str(yt_year_arg)
 
-    if in_cat.empty:
-        st.warning("No India (`IN`) records found for the current platform filter.")
+    yt_cat_df = get_trending_vs_most_viewed_summary(
+        db_path, scope=yt_scope, group_by="category", platform="youtube"
+    )
+    yt_type_df = get_trending_vs_most_viewed_summary(
+        db_path, scope=yt_scope, group_by="content_type", platform="youtube"
+    )
+    yt_both_df = get_trending_vs_most_viewed_summary(
+        db_path, scope=yt_scope, group_by="both", platform="youtube"
+    )
+
+    if yt_cat_df.empty:
+        st.warning(f"No YouTube records found for `{yt_scope}`.")
     else:
-        in_views = int(in_cat["total_views"].sum())
-        in_items = int(in_cat["content_items"].sum())
-        in_top_cat = str(in_cat.iloc[0]["unified_category"])
-        shorts_row = in_type[in_type["content_format"] == "short_video"]
-        shorts_pct = float(shorts_row["view_share_pct"].iloc[0]) if not shorts_row.empty else 0.0
-        in_cm_all = get_comments_summary(db_path, group_by="country", platform=plat_arg, country_code="IN")
-        in_pos_pct = float(in_cm_all["positive_pct"].iloc[0]) if not in_cm_all.empty else 0.0
+        yt_views = int(yt_cat_df["total_views"].sum())
+        yt_items = int(yt_cat_df["content_items"].sum())
+        yt_top_cat = str(yt_cat_df.iloc[0]["unified_category"])
+        yt_shorts_row = yt_type_df[yt_type_df["content_format"] == "short_video"]
+        yt_shorts_pct = float(yt_shorts_row["view_share_pct"].iloc[0]) if not yt_shorts_row.empty else 0.0
+        yt_cm_ovr = get_comments_summary(
+            db_path,
+            group_by="platform",
+            platform="youtube",
+            country_code="IN" if yt_scope == "india" else None,
+        )
+        yt_pos_pct = float(yt_cm_ovr["positive_pct"].iloc[0]) if not yt_cm_ovr.empty else 0.0
 
-        k1, k2, k3, k4, k5 = st.columns(5)
-        k1.metric("India Total Views", f"{in_views:,}")
-        k2.metric("India Content Items", f"{in_items:,}")
-        k3.metric("Top India Category", in_top_cat)
-        k4.metric("India Shorts View Share", f"{shorts_pct:.1f}%")
-        k5.metric("India Positive Comments", f"{in_pos_pct:.1f}%")
+        yk1, yk2, yk3, yk4, yk5 = st.columns(5)
+        yk1.metric(f"YouTube Views ({yt_scope.title()})", f"{yt_views:,}")
+        yk2.metric("YouTube Videos", f"{yt_items:,}")
+        yk3.metric("Top YouTube Category", yt_top_cat)
+        yk4.metric("Shorts View Share", f"{yt_shorts_pct:.1f}%")
+        yk5.metric("Positive Comments", f"{yt_pos_pct:.1f}%")
 
-        c_left, c_right = st.columns(2)
-        with c_left:
-            in_melt = in_cat.melt(
+        st.divider()
+        st.markdown(f"### 1. Historical Yearly Assessment (2020–2026) · {yt_scope.title()} · {yt_year_label}")
+        yt_winners_df = get_yearly_cohort_winners(
+            db_path, scope=yt_scope, top_n=None, platform="youtube"
+        )
+        yt_cohort_df = get_yearly_cohort_assessment(
+            db_path, scope=yt_scope, top_n=None, year=yt_year_arg, platform="youtube"
+        )
+        yt_hist_df = get_historical_yearly_stats(
+            db_path, scope=yt_scope, group_by="year_category", platform="youtube"
+        )
+
+        if not yt_winners_df.empty:
+            st.markdown("**Yearly #1 YouTube Category Winners (Most Viewed, Liked & Engaged)**")
+            st.dataframe(yt_winners_df, use_container_width=True)
+
+        yc_l, yc_r = st.columns(2)
+        with yc_l:
+            if not yt_hist_df.empty:
+                fig_yt_hist = px.line(
+                    yt_hist_df,
+                    x="published_year",
+                    y="total_views",
+                    color="unified_category",
+                    markers=True,
+                    title=f"YouTube Category Views Over Years ({yt_scope.title()})",
+                )
+                st.plotly_chart(fig_yt_hist, use_container_width=True)
+        with yc_r:
+            if not yt_cohort_df.empty:
+                mv_only = yt_cohort_df[yt_cohort_df["cohort"] == "Most Viewed"]
+                if not mv_only.empty:
+                    fig_yt_coh = px.bar(
+                        mv_only,
+                        x="published_year",
+                        y="cohort_item_share_pct",
+                        color="unified_category",
+                        barmode="stack",
+                        title=f"YouTube Most Viewed Category Share (%) by Year ({yt_scope.title()})",
+                    )
+                    st.plotly_chart(fig_yt_coh, use_container_width=True)
+
+        if not yt_cohort_df.empty:
+            st.dataframe(yt_cohort_df, use_container_width=True)
+
+        st.divider()
+        st.markdown(f"### 2. Most Viewed vs. Trending & Language Breakdown ({yt_scope.title()})")
+        yc1, yc2 = st.columns(2)
+        with yc1:
+            yt_melt = yt_cat_df.melt(
                 id_vars=["unified_category"],
                 value_vars=["view_share_pct", "trending_share_pct"],
                 var_name="Metric",
                 value_name="Share (%)",
             )
-            fig_in_cat = px.bar(
-                in_melt,
+            fig_yt_mv = px.bar(
+                yt_melt,
                 x="unified_category",
                 y="Share (%)",
                 color="Metric",
                 barmode="group",
-                title="India: Most Viewed Share (%) vs. Trending Count Share (%)",
+                title=f"YouTube: Most Viewed Share (%) vs. Trending Share (%) ({yt_scope.title()})",
             )
-            st.plotly_chart(fig_in_cat, use_container_width=True)
-        with c_right:
-            fig_in_type = px.pie(
-                in_type,
+            st.plotly_chart(fig_yt_mv, use_container_width=True)
+        with yc2:
+            fig_yt_fmt = px.pie(
+                yt_type_df,
                 names="content_format",
                 values="total_views",
-                title="India: Viewership Split by Content Type",
+                title=f"YouTube: Viewership Split by Format ({yt_scope.title()})",
             )
-            st.plotly_chart(fig_in_type, use_container_width=True)
+            st.plotly_chart(fig_yt_fmt, use_container_width=True)
 
-        st.markdown("**India Side-by-Side Category Rank (Most Watched vs. Trending)**")
+        yt_dim = st.radio(
+            "YouTube Summary Breakdown",
+            ["category", "content_type", "both"],
+            horizontal=True,
+            key="yt_dim_radio",
+        )
         st.dataframe(
-            get_side_by_side_category_ranks(db_path, scope="india", platform=plat_arg),
+            yt_cat_df if yt_dim == "category" else (yt_type_df if yt_dim == "content_type" else yt_both_df),
             use_container_width=True,
         )
 
-        india_group = st.radio(
-            "India Breakdown Dimension",
-            ["category", "content_type", "both"],
-            horizontal=True,
-            key="india_group_radio",
+        st.markdown("**Side-by-Side Category Rank (Most Viewed vs. Trending)**")
+        st.dataframe(
+            get_side_by_side_category_ranks(db_path, scope=yt_scope, platform="youtube"),
+            use_container_width=True,
         )
-        summary_df = in_cat if india_group == "category" else (in_type if india_group == "content_type" else in_both)
-        st.markdown("**India Category & Content-Type Summary (Most Viewed vs. Trending)**")
-        st.dataframe(summary_df, use_container_width=True)
 
-        sort_mode = st.radio(
-            "Rank India Content By",
+        yt_item_sort = st.radio(
+            "Rank YouTube Videos By",
             ["most_viewed", "trending"],
             format_func=lambda x: "Most Viewed (Total Views)" if x == "most_viewed" else "Trending Order (trending_rank)",
             horizontal=True,
+            key="yt_item_sort",
         )
-        in_items_df = get_ranked_content_comparison(
-            db_path, scope="india", sort_by=sort_mode, platform=plat_arg, limit=50
-        )
-        st.dataframe(in_items_df, use_container_width=True)
-
-        in_langs_df = get_india_language_stats(db_path, platform=plat_arg)
-        in_cm_cat_df = get_comments_summary(db_path, group_by="category", platform=plat_arg, country_code="IN")
-
-        l_col, cm_col = st.columns(2)
-        with l_col:
-            st.markdown("**India Language Breakdown**")
-            if not in_langs_df.empty:
-                fig_in_lang = px.bar(
-                    in_langs_df.head(12),
-                    x="language",
-                    y="total_views",
-                    color="india_view_share_pct",
-                    title="India: Top Languages by Viewership",
-                )
-                st.plotly_chart(fig_in_lang, use_container_width=True)
-            st.dataframe(in_langs_df, use_container_width=True)
-        with cm_col:
-            st.markdown("**India Comments Breakdown by Category**")
-            if not in_cm_cat_df.empty:
-                fig_in_cm = px.bar(
-                    in_cm_cat_df,
-                    x="unified_category",
-                    y=["positive_pct", "neutral_pct", "negative_pct"],
-                    barmode="stack",
-                    title="India: Comment Sentiment (%) by Category",
-                )
-                st.plotly_chart(fig_in_cm, use_container_width=True)
-            st.dataframe(in_cm_cat_df, use_container_width=True)
-
-        in_creators_df = get_top_creators(db_path, scope="india", platform=plat_arg, limit=25)
-        if not in_creators_df.empty:
-            st.markdown("**Top Creators Driving India Viewership**")
-            fig_in_cr = px.bar(
-                in_creators_df.head(15),
-                x="creator_name",
-                y="total_views",
-                color="unified_category",
-                hover_data=["platform", "content_items"],
-                title="Top 15 India Creators by Views & Category",
-            )
-            st.plotly_chart(fig_in_cr, use_container_width=True)
-            st.dataframe(in_creators_df, use_container_width=True)
-
-        in_export_path = BASE_DIR / "data" / "exports" / "india_content_report.xlsx"
-        if st.button("Generate India-Only Excel Report"):
-            export_india_excel_report(db_path, in_export_path, platform=plat_arg)
-            st.success(f"Generated {in_export_path.name}")
-        if in_export_path.exists():
-            st.download_button(
-                label="Download india_content_report.xlsx",
-                data=in_export_path.read_bytes(),
-                file_name="india_content_report.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            )
-
-with tab_cohort:
-    st.subheader("Yearly Assessment: Most Viewed, Liked, Shared & Engaged (India & World)")
-    st.caption(
-        "Uses all available items per year across Most Viewed, Most Liked, Most Shared, and Most Engaged "
-        "to assess category distribution for India and World. (Note: YouTube & Instagram public APIs return 0 shares; "
-        "shares are populated from Facebook posts.)"
-    )
-    yc1, yc2, yc3 = st.columns(3)
-    with yc1:
-        cohort_scope = st.radio("Region", ["india", "world"], horizontal=True, key="cohort_scope")
-    with yc2:
-        cohort_top_n = st.number_input(
-            "Top N Cap (0 = All Available Items)",
-            min_value=0,
-            max_value=50000,
-            value=0,
-            step=100,
-        )
-    top_n_arg = None if int(cohort_top_n) == 0 else int(cohort_top_n)
-    with yc3:
-        winners_df = get_yearly_cohort_winners(
-            db_path, scope=cohort_scope, top_n=top_n_arg, platform=plat_arg
-        )
-        yr_opts = ["All Years"] + (
-            [str(y) for y in winners_df["published_year"].tolist()] if not winners_df.empty else []
-        )
-        sel_yr = st.selectbox("Filter Year", yr_opts, index=0, key="cohort_year_sel")
-
-    yr_arg = None if sel_yr == "All Years" else int(sel_yr)
-    cohort_df = get_yearly_cohort_assessment(
-        db_path, scope=cohort_scope, top_n=top_n_arg, year=yr_arg, platform=plat_arg
-    )
-
-    if cohort_df.empty:
-        st.info("No records found for this region/year selection.")
-    else:
-        cap_label = "All Available Items" if top_n_arg is None else f"Top {top_n_arg}"
-        st.markdown(f"**Yearly #1 Category Winners ({cohort_scope.title()}, {cap_label})**")
-        st.dataframe(winners_df, use_container_width=True)
-
-        cc_1, cc_2 = st.columns(2)
-        with cc_1:
-            fig_coh_cat = px.bar(
-                cohort_df if yr_arg is not None else cohort_df.groupby(["cohort", "unified_category"], as_index=False)[["items_in_cohort", "total_views", "total_engagement"]].sum(),
-                x="unified_category",
-                y="engagement_share_pct" if yr_arg is not None else "items_in_cohort",
-                color="cohort",
-                barmode="group",
-                title=(
-                    f"{cohort_scope.title()} ({sel_yr}): Category Share (%) Across 4 Cohorts"
-                    if yr_arg is not None
-                    else f"{cohort_scope.title()} (All Years): Category Item Counts Across 4 Cohorts"
-                ),
-            )
-            st.plotly_chart(fig_coh_cat, use_container_width=True)
-        with cc_2:
-            sel_cohort_trend = st.selectbox(
-                "Cohort for Multi-Year Trend Chart",
-                ["Most Viewed", "Most Liked", "Most Shared", "Most Engaged"],
-                index=0,
-                key="cohort_trend_sel",
-            )
-            trend_sub = cohort_df[cohort_df["cohort"] == sel_cohort_trend]
-            if not trend_sub.empty:
-                fig_coh_yr = px.bar(
-                    trend_sub,
-                    x="published_year",
-                    y="cohort_item_share_pct",
-                    color="unified_category",
-                    barmode="stack",
-                    title=f"{cohort_scope.title()}: {sel_cohort_trend} Category Share (%) Across Years",
-                )
-                st.plotly_chart(fig_coh_yr, use_container_width=True)
-
-        st.markdown(f"**Full Cohort x Category Breakdown ({cohort_scope.title()}, {sel_yr})**")
-        st.dataframe(cohort_df, use_container_width=True)
-
-with tab_creators:
-    st.subheader("Top Creators Leaderboard (Audit Who Drives Any Category)")
-    cr_c1, cr_c2, cr_c3 = st.columns(3)
-    with cr_c1:
-        cr_scope = st.selectbox("Scope", ["india", "world"], index=0, key="cr_scope")
-    with cr_c2:
-        all_cats = ["all"] + sorted(world_df["unified_category"].dropna().unique().tolist())
-        default_cat_idx = next((i for i, c in enumerate(all_cats) if c == "Education & How-To"), 0)
-        cr_cat = st.selectbox("Category Filter", all_cats, index=default_cat_idx, key="cr_cat")
-    with cr_c3:
-        cr_limit = st.slider("Top N Creators", min_value=10, max_value=100, value=30, step=10)
-
-    creators_df = get_top_creators(
-        db_path,
-        scope=cr_scope,
-        category=None if cr_cat == "all" else cr_cat,
-        platform=plat_arg,
-        country_code=None if country_code == "all" else country_code,
-        limit=cr_limit,
-    )
-    if creators_df.empty:
-        st.info("No creator records match these filters.")
-    else:
-        cr_ch1, cr_ch2 = st.columns(2)
-        with cr_ch1:
-            fig_cr_views = px.bar(
-                creators_df.head(20),
-                x="creator_name",
-                y="total_views",
-                color="unified_category" if cr_cat == "all" else "platform",
-                hover_data=["country_name", "content_items"],
-                title=f"Top Creators by Views ({cr_scope.title()} | {cr_cat})",
-            )
-            st.plotly_chart(fig_cr_views, use_container_width=True)
-        with cr_ch2:
-            fig_cr_pie = px.pie(
-                creators_df.head(12),
-                names="creator_name",
-                values="total_views",
-                title="Viewership Concentration Among Top 12 Creators",
-            )
-            st.plotly_chart(fig_cr_pie, use_container_width=True)
-        st.dataframe(creators_df, use_container_width=True)
-
-with tab_scitech:
-    st.subheader("Science & Tech: Most Watched Topics & Creators")
-    sci_scope = st.radio("Science & Tech Scope", ["world", "india"], horizontal=True, key="sci_scope")
-    sci_topics_df = get_scitech_topic_stats(
-        db_path,
-        scope=sci_scope,
-        platform=plat_arg,
-        by_year=False,
-    )
-    sci_yearly_df = get_scitech_topic_stats(
-        db_path,
-        scope=sci_scope,
-        platform=plat_arg,
-        by_year=True,
-    )
-
-    if sci_topics_df.empty:
-        st.info("No Science & Tech records found for current filters.")
-    else:
-        sc1, sc2 = st.columns(2)
-        with sc1:
-            fig_sci_bar = px.bar(
-                sci_topics_df,
-                x="topic_label",
-                y="total_views",
-                color="region" if sci_scope == "continent" else "engagement_rate_pct",
-                barmode="group",
-                title=f"Most Watched Topics Under Science & Tech ({sci_scope.title()})",
-            )
-            st.plotly_chart(fig_sci_bar, use_container_width=True)
-        with sc2:
-            fig_sci_pie = px.pie(
-                sci_topics_df,
-                names="topic_label",
-                values="total_views",
-                title=f"Science & Tech Topic Share ({sci_scope.title()})",
-            )
-            st.plotly_chart(fig_sci_pie, use_container_width=True)
-
-        if not sci_yearly_df.empty and "published_year" in sci_yearly_df.columns:
-            fig_sci_yr = px.line(
-                sci_yearly_df.dropna(subset=["published_year"]),
-                x="published_year",
-                y="total_views",
-                color="topic_label",
-                markers=True,
-                title=f"Science & Tech Topics Over Years ({sci_scope.title()})",
-            )
-            st.plotly_chart(fig_sci_yr, use_container_width=True)
-
-        st.dataframe(sci_topics_df, use_container_width=True)
-
-        topic_opts = ["all"] + sorted(sci_topics_df["topic_label"].unique().tolist())
-        sel_topic = st.selectbox("Filter Science & Tech Top Videos by Topic", topic_opts, index=0)
         st.dataframe(
-            get_scitech_top_items(
-                db_path,
-                scope=sci_scope,
-                topic_label=None if sel_topic == "all" else sel_topic,
-                platform=plat_arg,
-                limit=100,
+            get_ranked_content_comparison(
+                db_path, scope=yt_scope, sort_by=yt_item_sort, platform="youtube", limit=50
             ),
             use_container_width=True,
         )
 
-with tab_fb:
-    _render_platform_tab("facebook")
-
-with tab_ig:
-    _render_platform_tab("instagram")
-
-with tab_mv_trend:
-    st.subheader("Most Viewed vs. Trending Comparison: India & Whole World")
-    col_s1, col_s2 = st.columns(2)
-    with col_s1:
-        scope_choice = st.selectbox("Scope", ["india", "world"], index=0)
-    with col_s2:
-        group_choice = st.selectbox("Group By", ["category", "content_type", "both"], index=0)
-
-    comp_df = get_trending_vs_most_viewed_summary(
-        db_path,
-        scope=scope_choice,
-        group_by=group_choice,
-        platform=plat_arg,
-    )
-
-    if not comp_df.empty:
-        mv_c1, mv_c2 = st.columns(2)
-        with mv_c1:
-            x_dim = "unified_category" if "unified_category" in comp_df.columns else "content_format"
-            mv_melt = comp_df.melt(
-                id_vars=["region", x_dim] + (["content_format"] if group_choice == "both" else []),
-                value_vars=["view_share_pct", "trending_share_pct"],
-                var_name="Share_Type",
-                value_name="Share (%)",
-            )
-            fig_mv_bar = px.bar(
-                mv_melt,
-                x=x_dim,
-                y="Share (%)",
-                color="Share_Type",
-                barmode="group",
-                facet_row="region" if scope_choice == "continent" and continent_choice == "all" else None,
-                title=f"View Share (%) vs. Trending Count Share (%) ({scope_choice.title()})",
-                height=750 if scope_choice == "continent" and continent_choice == "all" else 420,
-            )
-            st.plotly_chart(fig_mv_bar, use_container_width=True)
-        with mv_c2:
-            fig_rank_scatter = px.scatter(
-                comp_df,
-                x="most_viewed_rank",
-                y="trending_rank_order",
-                size="total_views",
-                color="region" if scope_choice == "continent" else x_dim,
-                hover_name=x_dim,
-                title="Most Viewed Rank vs. Trending Rank (Lower = Stronger)",
-            )
-            fig_rank_scatter.update_yaxes(autorange="reversed")
-            fig_rank_scatter.update_xaxes(autorange="reversed")
-            st.plotly_chart(fig_rank_scatter, use_container_width=True)
-
-    st.markdown("**Side-by-Side Category Rank Table (Rank #1..N)**")
-    sbs_mv = get_side_by_side_category_ranks(
-        db_path,
-        scope=scope_choice,
-        platform=plat_arg,
-    )
-    st.dataframe(sbs_mv, use_container_width=True)
-
-    st.markdown("**Detailed Metrics**")
-    st.dataframe(comp_df, use_container_width=True)
-
-    st.markdown("**Ranked Items (Showing Both `most_viewed_rank` and `trending_rank`)**")
-    item_sort = st.radio(
-        "Item Sort Order",
-        ["most_viewed", "trending"],
-        horizontal=True,
-        key="global_item_sort",
-    )
-    ranked_items_df = get_ranked_content_comparison(
-        db_path,
-        scope=scope_choice,
-        sort_by=item_sort,
-        platform=plat_arg,
-        limit=100,
-    )
-    st.dataframe(ranked_items_df, use_container_width=True)
-
-with tab_age:
-    st.subheader("Target Age-Group Viewership, Categories & Comment Sentiment")
-    st.caption(
-        "Target age groups are classified from content metadata (title, creator, category, format, madeForKids) "
-        "by Claude Haiku 5.5—public social APIs do not expose private viewer age analytics."
-    )
-    age_scope = st.radio(
-        "Age Group Scope",
-        ["india", "world"],
-        horizontal=True,
-        key="age_scope_radio",
-    )
-    age_only_df = get_age_group_stats(
-        db_path,
-        scope=age_scope,
-        group_by="age_only",
-        platform=plat_arg,
-    )
-    age_cat_df = get_age_group_stats(
-        db_path,
-        scope=age_scope,
-        group_by="age_category",
-        platform=plat_arg,
-    )
-    age_country_df = get_age_group_stats(
-        db_path,
-        scope=age_scope,
-        group_by="age_country",
-        platform=plat_arg,
-    )
-
-    if not age_only_df.empty:
-        c_ag1, c_ag2 = st.columns(2)
-        with c_ag1:
-            fig_age_bar = px.bar(
-                age_only_df,
-                x="target_age_group",
-                y="view_share_pct",
-                color="region",
-                barmode="group",
-                title=f"Viewership Share (%) by Target Age Group ({age_scope.title()})",
-            )
-            st.plotly_chart(fig_age_bar, use_container_width=True)
-        with c_ag2:
-            if not age_cat_df.empty:
-                fig_age_tree = px.bar(
-                    age_cat_df,
-                    x="target_age_group",
+        if yt_scope == "india":
+            yt_langs_df = get_india_language_stats(db_path, platform="youtube")
+            if not yt_langs_df.empty:
+                st.markdown("**India YouTube Language Breakdown**")
+                fig_yt_lang = px.bar(
+                    yt_langs_df.head(12),
+                    x="language",
                     y="total_views",
-                    color="unified_category",
-                    title=f"Views by Target Age Group & Category ({age_scope.title()})",
+                    color="india_view_share_pct",
+                    title="India YouTube: Top Languages by Viewership",
                 )
-                st.plotly_chart(fig_age_tree, use_container_width=True)
+                st.plotly_chart(fig_yt_lang, use_container_width=True)
+                st.dataframe(yt_langs_df, use_container_width=True)
 
-        c_ag3, c_ag4 = st.columns(2)
-        with c_ag3:
-            sent_age_df = age_only_df.dropna(subset=["positive_comment_pct"])
-            if not sent_age_df.empty:
-                fig_age_sent = px.bar(
-                    sent_age_df,
-                    x="target_age_group",
-                    y=["positive_comment_pct", "negative_comment_pct"],
-                    barmode="group",
-                    title="Positive vs. Negative Comment % by Target Age Group",
-                )
-                st.plotly_chart(fig_age_sent, use_container_width=True)
-        with c_ag4:
-            if not age_country_df.empty:
-                fig_age_country = px.bar(
-                    age_country_df,
-                    x="country_name",
-                    y="total_views",
-                    color="target_age_group",
-                    title="Country Viewership Split by Target Age Group",
-                )
-                st.plotly_chart(fig_age_country, use_container_width=True)
+        st.divider()
+        st.markdown(f"### 3. Top YouTube Creators Leaderboard ({yt_scope.title()} · {yt_year_label})")
+        ycr1, ycr2 = st.columns(2)
+        with ycr1:
+            all_yt_cats = ["all"] + sorted(yt_cat_df["unified_category"].dropna().unique().tolist())
+            default_cat_idx = next((i for i, c in enumerate(all_yt_cats) if c == "Education & How-To"), 0)
+            yt_cr_cat = st.selectbox("YouTube Creator Category Filter", all_yt_cats, index=default_cat_idx, key="yt_cr_cat")
+        with ycr2:
+            yt_cr_limit = st.slider("Top N YouTube Creators", min_value=10, max_value=100, value=30, step=10, key="yt_cr_limit")
 
-        st.markdown("**Age Group Summary (Viewership + Engagement + Comment Sentiment)**")
-        st.dataframe(age_only_df, use_container_width=True)
-        st.markdown("**Age Group x Category Breakdown**")
-        st.dataframe(age_cat_df, use_container_width=True)
-        st.markdown("**Country x Target Age Group Breakdown**")
-        st.dataframe(age_country_df, use_container_width=True)
-
-with tab_world:
-    st.subheader("World Overview (India vs. World Category Share)")
-    c1, c2 = st.columns(2)
-    with c1:
-        fig_world = px.bar(
-            world_df,
-            x="unified_category",
-            y="world_view_share_pct",
-            color="engagement_rate_pct",
-            title="World Viewership Share (%) by Category",
-            labels={"unified_category": "Category", "world_view_share_pct": "Share (%)"},
+        yt_creators_df = get_top_creators(
+            db_path,
+            scope=yt_scope,
+            category=None if yt_cr_cat == "all" else yt_cr_cat,
+            platform="youtube",
+            year=yt_year_arg,
+            limit=yt_cr_limit,
         )
-        st.plotly_chart(fig_world, use_container_width=True)
-    with c2:
-        fig_plat = px.pie(
-            plat_summary,
-            names="platform",
-            values="total_views",
-            title="Platform Share of Tracked Views",
-        )
-        st.plotly_chart(fig_plat, use_container_width=True)
-
-    st.dataframe(world_df, use_container_width=True)
-
-with tab_country:
-    st.subheader(f"Country Viewership vs. World ({country_label})")
-    c_df = get_country_category_stats(
-        db_path,
-        platform=plat_arg,
-        country_code=None if country_code == "all" else country_code,
-    )
-    if not c_df.empty:
-        if country_code != "all":
-            cc1, cc2 = st.columns(2)
-            with cc1:
-                melted = c_df.melt(
-                    id_vars=["unified_category"],
-                    value_vars=["country_share_pct", "world_share_pct"],
-                    var_name="Scope",
-                    value_name="Share (%)",
-                )
-                fig_cmp = px.bar(
-                    melted,
-                    x="unified_category",
-                    y="Share (%)",
-                    color="Scope",
-                    barmode="group",
-                    title=f"{country_label} vs. World Category Share (%)",
-                )
-                st.plotly_chart(fig_cmp, use_container_width=True)
-            with cc2:
-                fig_oi = px.bar(
-                    c_df,
-                    x="unified_category",
-                    y="over_index_vs_world",
-                    color="engagement_rate_pct",
-                    title=f"{country_label}: Category Over-Index vs. World (1.0 = Global Avg)",
-                )
-                fig_oi.add_hline(y=1.0, line_dash="dash", line_color="gray")
-                st.plotly_chart(fig_oi, use_container_width=True)
+        if yt_creators_df.empty:
+            st.info("No YouTube creator records match these filters.")
         else:
-            cc1, cc2 = st.columns(2)
-            with cc1:
+            cr_l, cr_r = st.columns(2)
+            with cr_l:
+                fig_yt_cr = px.bar(
+                    yt_creators_df.head(20),
+                    x="creator_name",
+                    y="total_views",
+                    color="unified_category",
+                    hover_data=["country_name", "content_items"],
+                    title=f"Top YouTube Creators ({yt_scope.title()} · {yt_cr_cat} · {yt_year_label})",
+                )
+                st.plotly_chart(fig_yt_cr, use_container_width=True)
+            with cr_r:
+                fig_yt_cr_pie = px.pie(
+                    yt_creators_df.head(12),
+                    names="creator_name",
+                    values="total_views",
+                    title="Viewership Concentration Among Top 12 YouTube Creators",
+                )
+                st.plotly_chart(fig_yt_cr_pie, use_container_width=True)
+            st.dataframe(yt_creators_df, use_container_width=True)
+
+        st.divider()
+        st.markdown(f"### 4. YouTube Science & Tech: Most Watched Topics & Videos ({yt_scope.title()})")
+        sci_topics_df = get_scitech_topic_stats(
+            db_path, scope=yt_scope, platform="youtube", by_year=False
+        )
+        sci_yearly_df = get_scitech_topic_stats(
+            db_path, scope=yt_scope, platform="youtube", by_year=True
+        )
+        if sci_topics_df.empty:
+            st.info("No YouTube Science & Tech records found for current scope.")
+        else:
+            sc1, sc2 = st.columns(2)
+            with sc1:
+                fig_sci_bar = px.bar(
+                    sci_topics_df,
+                    x="topic_label",
+                    y="total_views",
+                    color="engagement_rate_pct",
+                    title=f"Most Watched Topics Under Science & Tech ({yt_scope.title()})",
+                )
+                st.plotly_chart(fig_sci_bar, use_container_width=True)
+            with sc2:
+                fig_sci_pie = px.pie(
+                    sci_topics_df,
+                    names="topic_label",
+                    values="total_views",
+                    title=f"Science & Tech Topic Share ({yt_scope.title()})",
+                )
+                st.plotly_chart(fig_sci_pie, use_container_width=True)
+
+            if not sci_yearly_df.empty and "published_year" in sci_yearly_df.columns:
+                fig_sci_yr = px.line(
+                    sci_yearly_df.dropna(subset=["published_year"]),
+                    x="published_year",
+                    y="total_views",
+                    color="topic_label",
+                    markers=True,
+                    title=f"Science & Tech Topics Over Years ({yt_scope.title()})",
+                )
+                st.plotly_chart(fig_sci_yr, use_container_width=True)
+
+            st.dataframe(sci_topics_df, use_container_width=True)
+            topic_opts = ["all"] + sorted(sci_topics_df["topic_label"].unique().tolist())
+            sel_topic = st.selectbox("Filter Science & Tech Top Videos by Topic", topic_opts, index=0, key="yt_sci_topic")
+            st.dataframe(
+                get_scitech_top_items(
+                    db_path,
+                    scope=yt_scope,
+                    topic_label=None if sel_topic == "all" else sel_topic,
+                    platform="youtube",
+                    limit=100,
+                ),
+                use_container_width=True,
+            )
+
+        st.divider()
+        st.markdown(f"### 5. YouTube Target Age Groups ({yt_scope.title()})")
+        st.caption(
+            "Target age groups are classified from content metadata (title, creator, category, format, madeForKids) "
+            "by Claude Haiku 5.5—public social APIs do not expose private viewer age analytics."
+        )
+        age_only_df = get_age_group_stats(db_path, scope=yt_scope, group_by="age_only", platform="youtube")
+        age_cat_df = get_age_group_stats(db_path, scope=yt_scope, group_by="age_category", platform="youtube")
+        if not age_only_df.empty:
+            ag1, ag2 = st.columns(2)
+            with ag1:
+                fig_age_bar = px.bar(
+                    age_only_df,
+                    x="target_age_group",
+                    y="view_share_pct",
+                    color="engagement_rate_pct",
+                    title=f"YouTube Viewership Share (%) by Target Age Group ({yt_scope.title()})",
+                )
+                st.plotly_chart(fig_age_bar, use_container_width=True)
+            with ag2:
+                if not age_cat_df.empty:
+                    fig_age_cat = px.bar(
+                        age_cat_df,
+                        x="target_age_group",
+                        y="total_views",
+                        color="unified_category",
+                        title=f"YouTube Views by Target Age Group & Category ({yt_scope.title()})",
+                    )
+                    st.plotly_chart(fig_age_cat, use_container_width=True)
+            st.dataframe(age_only_df, use_container_width=True)
+            st.dataframe(age_cat_df, use_container_width=True)
+
+        st.divider()
+        st.markdown("### 6. YouTube Country Deep-Dive & Multilingual Comment Sentiment")
+        countries = load_countries()
+        country_options = ["all"] + [f"{c['country_code']} - {c['country_name']}" for c in countries]
+        default_ctry_idx = next((i for i, x in enumerate(country_options) if x.startswith("IN -")), 0)
+        yt_country_label = st.selectbox("YouTube Country Deep-Dive", country_options, index=default_ctry_idx, key="yt_country")
+        yt_cc = None if yt_country_label == "all" else yt_country_label.split(" - ")[0]
+
+        yt_c_df = get_country_category_stats(db_path, platform="youtube", country_code=yt_cc)
+        if not yt_c_df.empty:
+            if yt_cc:
+                cc1, cc2 = st.columns(2)
+                with cc1:
+                    melted_c = yt_c_df.melt(
+                        id_vars=["unified_category"],
+                        value_vars=["country_share_pct", "world_share_pct"],
+                        var_name="Scope",
+                        value_name="Share (%)",
+                    )
+                    fig_cmp_c = px.bar(
+                        melted_c,
+                        x="unified_category",
+                        y="Share (%)",
+                        color="Scope",
+                        barmode="group",
+                        title=f"YouTube: {yt_country_label} vs. World Category Share (%)",
+                    )
+                    st.plotly_chart(fig_cmp_c, use_container_width=True)
+                with cc2:
+                    fig_oi_c = px.bar(
+                        yt_c_df,
+                        x="unified_category",
+                        y="over_index_vs_world",
+                        color="engagement_rate_pct",
+                        title=f"YouTube: {yt_country_label} Category Over-Index vs. World (1.0 = Avg)",
+                    )
+                    fig_oi_c.add_hline(y=1.0, line_dash="dash", line_color="gray")
+                    st.plotly_chart(fig_oi_c, use_container_width=True)
+            else:
                 fig_c_views = px.bar(
-                    c_df,
+                    yt_c_df,
                     x="country_name",
                     y="total_views",
                     color="unified_category",
-                    title="Country Viewership Breakdown by Category",
+                    title="YouTube: Country Viewership Breakdown by Category",
                 )
                 st.plotly_chart(fig_c_views, use_container_width=True)
-            with cc2:
-                c_pivot = c_df.pivot(
-                    index="country_name", columns="unified_category", values="country_share_pct"
-                ).fillna(0)
-                fig_c_heat = px.imshow(
-                    c_pivot,
-                    text_auto=True,
-                    aspect="auto",
-                    title="Country x Category Share (%) Heatmap",
+            st.dataframe(yt_c_df, use_container_width=True)
+
+        yt_cm_cat = get_comments_summary(db_path, group_by="category", platform="youtube", country_code=yt_cc)
+        yt_cm_ctry = get_comments_summary(db_path, group_by="country", platform="youtube", country_code=yt_cc)
+        cm1, cm2 = st.columns(2)
+        with cm1:
+            if not yt_cm_cat.empty:
+                fig_yt_intent = px.bar(
+                    yt_cm_cat,
+                    x="unified_category",
+                    y=["praise_pct", "question_pct", "criticism_pct", "humor_pct", "debate_pct", "spam_pct"],
+                    barmode="stack",
+                    title=f"YouTube Comment Intent (%) by Category ({yt_country_label})",
                 )
-                st.plotly_chart(fig_c_heat, use_container_width=True)
-        st.dataframe(c_df, use_container_width=True)
+                st.plotly_chart(fig_yt_intent, use_container_width=True)
+        with cm2:
+            if not yt_cm_ctry.empty:
+                fig_yt_sent = px.bar(
+                    yt_cm_ctry,
+                    x="country_name",
+                    y=["positive_pct", "neutral_pct", "negative_pct"],
+                    barmode="stack",
+                    title="YouTube Comment Sentiment (%) by Country",
+                )
+                st.plotly_chart(fig_yt_sent, use_container_width=True)
 
-with tab_comments:
-    st.subheader("Multilingual Comment Sentiment & Intent Analysis")
-    col_a, col_b = st.columns(2)
-    with col_a:
-        cm_cont = get_comments_summary(db_path, group_by="continent", platform=plat_arg)
-        if not cm_cont.empty:
-            fig_sent = px.bar(
-                cm_cont,
-                x="continent",
-                y=["positive_pct", "neutral_pct", "negative_pct"],
-                title="Sentiment Split (%) by Continent",
-                barmode="stack",
+        st.markdown("**Top Liked YouTube Comments Sample**")
+        st.dataframe(
+            get_sample_comments(db_path, platform="youtube", country_code=yt_cc, limit=50),
+            use_container_width=True,
+        )
+
+
+with tab_fb:
+    _render_meta_tab("facebook")
+
+
+with tab_ig:
+    _render_meta_tab("instagram")
+
+
+with tab_all:
+    st.subheader("All Platforms Combined (YouTube + Facebook + Instagram)")
+    st.caption("Unified cross-platform comparison, yearly cohorts, category benchmarks, creators, and Excel reports.")
+
+    ac1, ac2, ac3 = st.columns(3)
+    with ac1:
+        all_scope = st.radio("All-Platforms Scope", ["world", "india"], horizontal=True, key="all_scope")
+    all_years = get_platform_years(db_path, platform=None, scope=all_scope)
+    with ac2:
+        all_year_sel = st.selectbox(
+            "Filter Year",
+            ["All Years"] + all_years,
+            index=0,
+            key="all_year",
+        )
+    with ac3:
+        all_top_n_input = st.number_input(
+            "Yearly Cohort Top N Cap (0 = All Available Items)",
+            min_value=0,
+            max_value=50000,
+            value=0,
+            step=100,
+            key="all_top_n",
+        )
+    all_year_arg: int | None = None if all_year_sel == "All Years" else int(all_year_sel)
+    all_year_label = "All Years" if all_year_arg is None else str(all_year_arg)
+    all_top_n = None if int(all_top_n_input) == 0 else int(all_top_n_input)
+
+    plat_scoped_df = get_platform_summary(db_path, scope=all_scope, year=all_year_arg)
+    if plat_scoped_df.empty:
+        st.info(f"No cross-platform records match `{all_scope}` · `{all_year_label}`.")
+    else:
+        ap_views = int(plat_scoped_df["total_views"].sum())
+        ap_items = int(plat_scoped_df["content_items"].sum())
+        ap_likes = int(plat_scoped_df["total_likes"].sum())
+        ap_comments = int(plat_scoped_df["total_comments"].sum())
+        ap_shares = int(plat_scoped_df["total_shares"].sum())
+
+        ak1, ak2, ak3, ak4, ak5 = st.columns(5)
+        ak1.metric(f"Combined Views ({all_scope.title()})", f"{ap_views:,}")
+        ak2.metric("Combined Items", f"{ap_items:,}")
+        ak3.metric("Combined Likes", f"{ap_likes:,}")
+        ak4.metric("Combined Comments", f"{ap_comments:,}")
+        ak5.metric("Combined Shares", f"{ap_shares:,}")
+
+        st.markdown(f"### 1. Platform Comparison: YouTube vs. Facebook vs. Instagram ({all_scope.title()} · {all_year_label})")
+        pc1, pc2 = st.columns(2)
+        with pc1:
+            fig_plat_bar = px.bar(
+                plat_scoped_df,
+                x="platform",
+                y="total_views",
+                color="avg_engagement_rate_pct",
+                hover_data=["content_items", "total_likes", "total_comments", "total_shares"],
+                title=f"Total Views & Engagement Rate by Platform ({all_scope.title()} · {all_year_label})",
             )
-            st.plotly_chart(fig_sent, use_container_width=True)
-    with col_b:
-        cm_cat = get_comments_summary(db_path, group_by="category", platform=plat_arg)
-        if not cm_cat.empty:
-            fig_intent = px.bar(
-                cm_cat,
+            st.plotly_chart(fig_plat_bar, use_container_width=True)
+        with pc2:
+            fig_plat_pie = px.pie(
+                plat_scoped_df,
+                names="platform",
+                values="total_views",
+                title=f"Viewership Share Across All 3 Platforms ({all_scope.title()} · {all_year_label})",
+            )
+            st.plotly_chart(fig_plat_pie, use_container_width=True)
+        st.dataframe(plat_scoped_df, use_container_width=True)
+
+    st.divider()
+    st.markdown(f"### 2. Combined Yearly Cohort Assessment ({all_scope.title()} · {all_year_label})")
+    all_winners_df = get_yearly_cohort_winners(db_path, scope=all_scope, top_n=all_top_n, platform=None)
+    all_cohort_df = get_yearly_cohort_assessment(
+        db_path, scope=all_scope, top_n=all_top_n, year=all_year_arg, platform=None
+    )
+    if not all_cohort_df.empty:
+        if not all_winners_df.empty:
+            st.markdown("**Yearly #1 Category Winners Across All Platforms**")
+            st.dataframe(all_winners_df, use_container_width=True)
+
+        cc_l, cc_r = st.columns(2)
+        with cc_l:
+            plot_df = (
+                all_cohort_df
+                if all_year_arg is not None
+                else all_cohort_df.groupby(["cohort", "unified_category"], as_index=False)[
+                    ["items_in_cohort", "total_views", "total_engagement"]
+                ].sum()
+            )
+            fig_all_coh = px.bar(
+                plot_df,
                 x="unified_category",
-                y=["praise_pct", "question_pct", "criticism_pct", "humor_pct", "debate_pct", "spam_pct"],
-                title="Comment Intent Breakdown (%) by Category",
-                barmode="stack",
+                y="engagement_share_pct" if all_year_arg is not None else "items_in_cohort",
+                color="cohort",
+                barmode="group",
+                title=(
+                    f"All Platforms ({all_scope.title()} · {all_year_label}): Category Share (%) Across 4 Cohorts"
+                    if all_year_arg is not None
+                    else f"All Platforms ({all_scope.title()} · All Years): Category Item Counts Across 4 Cohorts"
+                ),
             )
-            st.plotly_chart(fig_intent, use_container_width=True)
+            st.plotly_chart(fig_all_coh, use_container_width=True)
+        with cc_r:
+            all_coh_trend = st.selectbox(
+                "Cohort for Multi-Year Trend",
+                ["Most Viewed", "Most Liked", "Most Shared", "Most Engaged"],
+                index=0,
+                key="all_coh_trend",
+            )
+            all_trend_sub = all_cohort_df[all_cohort_df["cohort"] == all_coh_trend]
+            if not all_trend_sub.empty:
+                fig_all_yr = px.bar(
+                    all_trend_sub,
+                    x="published_year",
+                    y="cohort_item_share_pct",
+                    color="unified_category",
+                    barmode="stack",
+                    title=f"All Platforms ({all_scope.title()}): {all_coh_trend} Category Share (%) Across Years",
+                )
+                st.plotly_chart(fig_all_yr, use_container_width=True)
+        st.dataframe(all_cohort_df, use_container_width=True)
 
-    cm_plat = get_comments_summary(db_path, group_by="platform", platform=None)
-    cm_country = get_comments_summary(db_path, group_by="country", platform=plat_arg)
+    st.divider()
+    st.markdown(f"### 3. Cross-Platform Category & Format Benchmarks ({all_scope.title()})")
+    all_cat_comp = get_trending_vs_most_viewed_summary(
+        db_path, scope=all_scope, group_by="category", platform=None
+    )
+    all_fmt_comp = get_trending_vs_most_viewed_summary(
+        db_path, scope=all_scope, group_by="content_type", platform=None
+    )
+    if not all_cat_comp.empty:
+        bc1, bc2 = st.columns(2)
+        with bc1:
+            fig_all_cat = px.bar(
+                all_cat_comp,
+                x="unified_category",
+                y="view_share_pct",
+                color="engagement_rate_pct",
+                title=f"Combined All-Platform View Share (%) by Category ({all_scope.title()})",
+            )
+            st.plotly_chart(fig_all_cat, use_container_width=True)
+        with bc2:
+            if not all_fmt_comp.empty:
+                fig_all_fmt = px.pie(
+                    all_fmt_comp,
+                    names="content_format",
+                    values="total_views",
+                    title=f"Combined Viewership Split by Content Format ({all_scope.title()})",
+                )
+                st.plotly_chart(fig_all_fmt, use_container_width=True)
 
-    col_c, col_d = st.columns(2)
-    with col_c:
-        if not cm_plat.empty:
-            fig_cm_plat = px.bar(
-                cm_plat,
+        st.dataframe(
+            get_side_by_side_category_ranks(db_path, scope=all_scope, platform=None),
+            use_container_width=True,
+        )
+        st.dataframe(
+            get_ranked_content_comparison(db_path, scope=all_scope, sort_by="most_viewed", platform=None, limit=50),
+            use_container_width=True,
+        )
+
+    st.divider()
+    st.markdown(f"### 4. Combined Top Creators & Comment Sentiment ({all_scope.title()} · {all_year_label})")
+    all_creators_df = get_top_creators(
+        db_path, scope=all_scope, platform=None, year=all_year_arg, limit=25
+    )
+    all_cm_plat = get_comments_summary(
+        db_path,
+        group_by="platform",
+        platform=None,
+        country_code="IN" if all_scope == "india" else None,
+    )
+    cr_c, cm_c = st.columns(2)
+    with cr_c:
+        if not all_creators_df.empty:
+            fig_all_cr = px.bar(
+                all_creators_df.head(15),
+                x="creator_name",
+                y="total_views",
+                color="platform",
+                hover_data=["unified_category", "content_items"],
+                title=f"Top Creators Across All Platforms ({all_scope.title()} · {all_year_label})",
+            )
+            st.plotly_chart(fig_all_cr, use_container_width=True)
+    with cm_c:
+        if not all_cm_plat.empty:
+            fig_all_cm = px.bar(
+                all_cm_plat,
                 x="platform",
                 y=["positive_pct", "neutral_pct", "negative_pct"],
                 barmode="stack",
-                title="Comment Sentiment (%) by Platform",
+                title=f"Comment Sentiment (%) Across All Platforms ({all_scope.title()})",
             )
-            st.plotly_chart(fig_cm_plat, use_container_width=True)
-    with col_d:
-        if not cm_country.empty:
-            fig_cm_ctry = px.bar(
-                cm_country,
-                x="country_name",
-                y=["positive_pct", "neutral_pct", "negative_pct"],
-                barmode="stack",
-                title="Comment Sentiment (%) by Country",
-            )
-            st.plotly_chart(fig_cm_ctry, use_container_width=True)
+            st.plotly_chart(fig_all_cm, use_container_width=True)
 
-    st.subheader("Country-Level Comment Metrics")
-    st.dataframe(cm_country, use_container_width=True)
+    if not all_creators_df.empty:
+        st.dataframe(all_creators_df, use_container_width=True)
 
-    st.subheader("Top Liked Comments Sample")
-    sample_cm = get_sample_comments(
-        db_path,
-        platform=plat_arg,
-        country_code=None if country_code == "all" else country_code,
-        limit=50,
-    )
-    st.dataframe(sample_cm, use_container_width=True)
-
-with tab_export:
-    st.subheader("Download Multi-Sheet Excel (.xlsx) Reports")
+    st.divider()
+    st.markdown("### 5. Download Multi-Sheet Excel (.xlsx) Reports")
     export_dir = BASE_DIR / "data" / "exports"
     export_specs = [
-        ("Combined Global + Continents + India", "global_content_report.xlsx", None, False),
-        ("India-Only Report", "india_content_report.xlsx", plat_arg, True),
+        ("Combined Global + India", "global_content_report.xlsx", None, False),
+        ("India-Only Report", "india_content_report.xlsx", None, True),
         ("YouTube-Only Report", "youtube_report.xlsx", "youtube", False),
         ("Facebook-Only Report", "facebook_report.xlsx", "facebook", False),
         ("Instagram-Only Report", "instagram_report.xlsx", "instagram", False),
     ]
-
-    cols = st.columns(len(export_specs))
-    for col, (label, fname, plat_filter, india_only) in zip(cols, export_specs):
+    exp_cols = st.columns(len(export_specs))
+    for col, (label, fname, plat_filter, india_only) in zip(exp_cols, export_specs):
         fpath = export_dir / fname
         with col:
             if st.button(f"Generate {label}", key=f"btn_{fname}"):
@@ -957,5 +883,5 @@ with tab_export:
                     key=f"dl_{fname}",
                 )
 
-    st.subheader("Top Content Items")
-    st.dataframe(get_top_content(db_path, platform=plat_arg, limit=100), use_container_width=True)
+    st.markdown("**Top Global Content Items Across All Platforms**")
+    st.dataframe(get_top_content(db_path, platform=None, limit=100), use_container_width=True)

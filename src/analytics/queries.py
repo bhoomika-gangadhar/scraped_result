@@ -176,25 +176,32 @@ def get_country_category_stats(
         return con.execute(sql, plat_params + filter_params).df()
 
 
-def get_platform_summary(db_path: Path) -> pd.DataFrame:
+def get_platform_summary(
+    db_path: Path,
+    scope: str = "world",
+    year: int | None = None,
+) -> pd.DataFrame:
     """High-level volume comparison across YouTube, Instagram, and Facebook."""
-    sql = """
+    where_sql, params = _build_scope_where(scope=scope, year=year)
+    sql = f"""
     SELECT
         platform,
         COUNT(DISTINCT country_code) AS countries_covered,
         COUNT(*) AS content_items,
         SUM(views) AS total_views,
+        ROUND(SUM(views) * 100.0 / NULLIF(SUM(SUM(views)) OVER (), 0), 2) AS view_share_pct,
         SUM(likes) AS total_likes,
         SUM(comments_count) AS total_comments,
         SUM(shares) AS total_shares,
         ROUND((SUM(likes) + SUM(comments_count) + SUM(shares)) * 100.0 / NULLIF(SUM(views), 0), 3)
             AS avg_engagement_rate_pct
     FROM vw_content_enriched
+    {where_sql}
     GROUP BY platform
     ORDER BY total_views DESC;
     """
     with get_connection(db_path, read_only=True) as con:
-        return con.execute(sql).df()
+        return con.execute(sql, params).df()
 
 
 def get_comments_summary(
@@ -311,7 +318,7 @@ def _build_scope_where(
 
 def get_platform_years(
     db_path: Path,
-    platform: str,
+    platform: str | None = None,
     scope: str = "world",
     continent: str | None = None,
 ) -> list[int]:

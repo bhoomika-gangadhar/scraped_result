@@ -493,3 +493,6 @@ def test_historical_creators_and_scitech_topics(tmp_path: Path):
     assert not meta_top_2025.empty
     cr_2025 = get_top_creators(db_path, scope="india", platform="instagram", year=2025)
     assert not cr_2025.empty
+    plat_2025 = get_platform_summary(db_path, scope="india", year=2025)
+    assert not plat_2025.empty
+    assert "view_share_pct" in plat_2025.columns
