@@ -649,4 +649,239 @@ def get_side_by_side_category_ranks(
     return pd.concat(frames, ignore_index=True)
 
 
+def get_top_creators(
+    db_path: Path,
+    scope: str = "world",
+    category: str | None = None,
+    platform: str | None = None,
+    continent: str | None = None,
+    country_code: str | None = None,
+    limit: int = 50,
+) -> pd.DataFrame:
+    """Return top creators ranked by total viewership, filterable by geography, category, and platform."""
+    filters: list[str] = ["COALESCE(NULLIF(creator_name, ''), 'Unknown') <> 'Unknown'"]
+    params: list[Any] = []
+
+    if scope == "india":
+        filters.append("country_code = 'IN'")
+    elif country_code and country_code.lower() != "all":
+        filters.append("country_code = ?")
+        params.append(country_code.upper())
+    elif continent and continent.lower() != "all":
+        filters.append("continent = ?")
+        params.append(continent)
+
+    if platform and platform.lower() != "all":
+        filters.append("platform = ?")
+        params.append(platform.lower())
+    if category and category.lower() != "all":
+        filters.append("unified_category = ?")
+        params.append(category)
+
+    where_sql = "WHERE " + " AND ".join(filters)
+    sql = f"""
+    WITH base AS (
+        SELECT
+            creator_name,
+            platform,
+            country_code,
+            country_name,
+            continent,
+            unified_category,
+            COUNT(*) AS content_items,
+            SUM(views) AS total_views,
+            ROUND(AVG(views), 0) AS avg_views_per_item,
+            SUM(likes) AS total_likes,
+            SUM(comments_count) AS total_comments,
+            SUM(shares) AS total_shares,
+            MIN(published_at) AS earliest_post,
+            MAX(published_at) AS latest_post
+        FROM vw_content_enriched
+        {where_sql}
+        GROUP BY creator_name, platform, country_code, country_name, continent, unified_category
+    )
+    SELECT
+        creator_name,
+        platform,
+        country_code,
+        country_name,
+        continent,
+        unified_category,
+        content_items,
+        total_views,
+        avg_views_per_item,
+        ROUND(total_views * 100.0 / NULLIF(SUM(total_views) OVER (), 0), 2) AS view_share_pct,
+        total_likes,
+        total_comments,
+        ROUND((total_likes + total_comments + total_shares) * 100.0 / NULLIF(total_views, 0), 3)
+            AS engagement_rate_pct,
+        earliest_post,
+        latest_post
+    FROM base
+    ORDER BY total_views DESC
+    LIMIT ?;
+    """
+    with get_connection(db_path) as con:
+        return con.execute(sql, params + [limit]).df()
+
+
+def get_historical_yearly_stats(
+    db_path: Path,
+    scope: str = "world",
+    group_by: str = "year_category",
+    platform: str | None = None,
+    continent: str | None = None,
+) -> pd.DataFrame:
+    """Return multi-year historical viewership stats across years (2017-2026)."""
+    where_sql, params = _build_scope_where(scope=scope, platform=platform, continent=continent)
+    extra = "published_year IS NOT NULL"
+    where_full = f"{where_sql} AND {extra}" if where_sql else f"WHERE {extra}"
+
+    geo_col = (
+        "continent AS region"
+        if scope == "continent"
+        else ("'India' AS region" if scope == "india" else "'World' AS region")
+    )
+    geo_group = ["continent"] if scope == "continent" else []
+
+    if group_by == "year_only":
+        dims = ["published_year"]
+    elif group_by == "year_format":
+        dims = ["published_year", "content_format"]
+    else:
+        dims = ["published_year", "unified_category"]
+
+    group_sql = ", ".join(geo_group + dims)
+    dim_select = ", ".join(dims)
+    part_cols = (["region"] if scope == "continent" else []) + ["published_year"]
+    part_sql = ", ".join(part_cols)
+
+    sql = f"""
+    WITH base AS (
+        SELECT
+            {geo_col},
+            {dim_select},
+            COUNT(*) AS content_items,
+            SUM(views) AS total_views,
+            ROUND(AVG(views), 0) AS avg_views_per_item,
+            SUM(likes) AS total_likes,
+            SUM(comments_count) AS total_comments,
+            SUM(CASE WHEN content_format = 'short_video' THEN views ELSE 0 END) AS short_views
+        FROM vw_content_enriched
+        {where_full}
+        GROUP BY {group_sql}
+    )
+    SELECT
+        region,
+        {dim_select},
+        content_items,
+        total_views,
+        avg_views_per_item,
+        ROUND(total_views * 100.0 / NULLIF(SUM(total_views) OVER (PARTITION BY {part_sql}), 0), 2)
+            AS yearly_view_share_pct,
+        ROUND(short_views * 100.0 / NULLIF(total_views, 0), 2) AS short_video_share_pct,
+        ROUND((total_likes + total_comments) * 100.0 / NULLIF(total_views, 0), 3) AS engagement_rate_pct
+    FROM base
+    ORDER BY published_year ASC, region ASC, total_views DESC;
+    """
+    with get_connection(db_path) as con:
+        return con.execute(sql, params).df()
+
+
+def get_scitech_topic_stats(
+    db_path: Path,
+    scope: str = "world",
+    platform: str | None = None,
+    continent: str | None = None,
+    by_year: bool = False,
+) -> pd.DataFrame:
+    """Aggregate most-watched topics inside Science & Tech."""
+    where_sql, params = _build_scope_where(scope=scope, platform=platform, continent=continent)
+    sci_filter = "unified_category = 'Science & Tech'"
+    where_full = f"{where_sql} AND {sci_filter}" if where_sql else f"WHERE {sci_filter}"
+
+    geo_col = (
+        "continent AS region"
+        if scope == "continent"
+        else ("'India' AS region" if scope == "india" else "'World' AS region")
+    )
+    geo_group = ["continent"] if scope == "continent" else []
+    year_col = ["published_year"] if by_year else []
+    group_sql = ", ".join(geo_group + year_col + ["COALESCE(NULLIF(topic_label, ''), 'General Tech')"])
+    year_select = "published_year," if by_year else ""
+    part_cols = (["region"] if scope == "continent" else []) + (["published_year"] if by_year else [])
+    over_sql = f"OVER (PARTITION BY {', '.join(part_cols)})" if part_cols else "OVER ()"
+
+    sql = f"""
+    WITH base AS (
+        SELECT
+            {geo_col},
+            {year_select}
+            COALESCE(NULLIF(topic_label, ''), 'General Tech') AS topic_label,
+            COUNT(*) AS content_items,
+            SUM(views) AS total_views,
+            ROUND(AVG(views), 0) AS avg_views_per_item,
+            SUM(likes) AS total_likes,
+            SUM(comments_count) AS total_comments
+        FROM vw_content_enriched
+        {where_full}
+        GROUP BY {group_sql}
+    )
+    SELECT
+        region,
+        {year_select}
+        topic_label,
+        content_items,
+        total_views,
+        avg_views_per_item,
+        ROUND(total_views * 100.0 / NULLIF(SUM(total_views) {over_sql}, 0), 2) AS topic_view_share_pct,
+        ROUND((total_likes + total_comments) * 100.0 / NULLIF(total_views, 0), 3) AS engagement_rate_pct
+    FROM base
+    ORDER BY {'published_year ASC, ' if by_year else ''}total_views DESC;
+    """
+    with get_connection(db_path) as con:
+        return con.execute(sql, params).df()
+
+
+def get_scitech_top_items(
+    db_path: Path,
+    scope: str = "world",
+    topic_label: str | None = None,
+    platform: str | None = None,
+    limit: int = 100,
+) -> pd.DataFrame:
+    """Return top-viewed Science & Tech videos/posts filtered by topic."""
+    where_sql, params = _build_scope_where(scope=scope, platform=platform)
+    filters = ["unified_category = 'Science & Tech'"]
+    if topic_label and topic_label.lower() != "all":
+        filters.append("COALESCE(NULLIF(topic_label, ''), 'General Tech') = ?")
+        params.append(topic_label)
+    extra = " AND ".join(filters)
+    where_full = f"{where_sql} AND {extra}" if where_sql else f"WHERE {extra}"
+
+    sql = f"""
+    SELECT
+        platform,
+        country_code,
+        country_name,
+        published_year,
+        COALESCE(NULLIF(topic_label, ''), 'General Tech') AS topic_label,
+        content_format,
+        creator_name,
+        title,
+        views,
+        likes,
+        comments_count,
+        engagement_rate_pct,
+        published_at
+    FROM vw_content_enriched
+    {where_full}
+    ORDER BY views DESC
+    LIMIT ?;
+    """
+    with get_connection(db_path) as con:
+        return con.execute(sql, params + [limit]).df()
+
+
+
 

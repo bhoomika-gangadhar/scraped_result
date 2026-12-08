@@ -160,3 +160,127 @@ def classify_content_age_groups(
         "output_tokens": total_out,
         "estimated_cost_usd": round(est_cost, 6),
     }
+
+
+SCITECH_TOPIC_LABELS = (
+    "AI & Machine Learning",
+    "Smartphones & Gadgets",
+    "Space & Astronomy",
+    "EVs & Future Mobility",
+    "Coding & Software",
+    "Robotics & Hardware",
+    "Gaming & Consumer Tech",
+    "Science Explainers",
+    "Other Tech",
+)
+
+SCITECH_TOPIC_PROMPT = (
+    "You tag Science & Tech videos/posts into their primary sub-topic. "
+    "Output ONLY a JSON array of objects with exact keys: "
+    '"id" (int) and "topic" (one of: "AI & Machine Learning", "Smartphones & Gadgets", '
+    '"Space & Astronomy", "EVs & Future Mobility", "Coding & Software", "Robotics & Hardware", '
+    '"Gaming & Consumer Tech", "Science Explainers", "Other Tech"). No markdown, no commentary.'
+)
+
+
+def classify_scitech_topics(
+    db_path: Path,
+    anthropic_api_key: str,
+    model: str = "claude-haiku-5-5",
+    batch_size: int = 40,
+    max_items: int = 1000,
+    client: Any | None = None,
+) -> dict[str, Any]:
+    """Tag untagged Science & Tech content items with granular sub-topics using Claude Haiku."""
+    with get_connection(db_path) as con:
+        rows = con.execute(
+            """
+            SELECT content_pk, platform, country_code, creator_name, title
+            FROM fact_content
+            WHERE unified_category = 'Science & Tech'
+              AND (topic_label IS NULL OR topic_label = '')
+            ORDER BY views DESC
+            LIMIT ?
+            """,
+            [max_items],
+        ).fetchall()
+
+    if not rows:
+        return {
+            "total_items": 0,
+            "classified": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "estimated_cost_usd": 0.0,
+        }
+
+    if client is None:
+        if not anthropic_api_key or anthropic_api_key == "your_anthropic_api_key_here":
+            raise ValueError("Missing valid ANTHROPIC_API_KEY in .env")
+        client = anthropic.Anthropic(api_key=anthropic_api_key)
+
+    total_in = 0
+    total_out = 0
+    updates: list[tuple[str, str]] = []
+
+    for start in range(0, len(rows), batch_size):
+        batch = rows[start : start + batch_size]
+        lines = [
+            f"{idx}: [{plat}|{cc}] {creator} - {str(title)[:150]}"
+            for idx, (_, plat, cc, creator, title) in enumerate(batch)
+        ]
+        user_prompt = "Classify Science & Tech sub-topic:\n" + "\n".join(lines)
+
+        req_kwargs: dict[str, Any] = {
+            "model": model,
+            "max_tokens": 4096,
+            "system": [
+                {
+                    "type": "text",
+                    "text": SCITECH_TOPIC_PROMPT,
+                    "cache_control": {"type": "ephemeral"},
+                }
+            ],
+            "messages": [{"role": "user", "content": user_prompt}],
+        }
+        if "haiku-5" in model:
+            req_kwargs["thinking"] = {"type": "disabled"}
+
+        message = client.messages.create(**req_kwargs)
+        usage = getattr(message, "usage", None)
+        if usage:
+            total_in += getattr(usage, "input_tokens", 0) or 0
+            total_out += getattr(usage, "output_tokens", 0) or 0
+
+        raw_reply = "".join(
+            block.text for block in message.content if getattr(block, "type", None) == "text"
+        )
+        by_id: dict[int, str] = {}
+        for item in _parse_age_json(raw_reply):
+            if "id" in item and "topic" in item:
+                try:
+                    topic = str(item["topic"])
+                    if topic in SCITECH_TOPIC_LABELS:
+                        by_id[int(item["id"])] = topic
+                except (TypeError, ValueError):
+                    continue
+
+        for idx, (content_pk, *_) in enumerate(batch):
+            if idx in by_id:
+                updates.append((by_id[idx], content_pk))
+
+    if updates:
+        with get_connection(db_path) as con:
+            con.executemany(
+                "UPDATE fact_content SET topic_label = ? WHERE content_pk = ?",
+                updates,
+            )
+
+    est_cost = (total_in * 0.10 + total_out * 0.50) / 1_000_000.0
+    return {
+        "total_items": len(rows),
+        "classified": len(updates),
+        "input_tokens": total_in,
+        "output_tokens": total_out,
+        "estimated_cost_usd": round(est_cost, 6),
+    }

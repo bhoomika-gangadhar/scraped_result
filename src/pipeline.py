@@ -10,11 +10,15 @@ from src.collectors.apify_social import collect_apify_facebook, collect_apify_in
 from src.collectors.demo_seed import seed_demo_data
 from src.collectors.facebook import collect_facebook_pages
 from src.collectors.meta_templates import import_social_csv
-from src.collectors.youtube import collect_youtube_trending
+from src.collectors.youtube import (
+    collect_scitech_topics,
+    collect_youtube_history,
+    collect_youtube_trending,
+)
 from src.config import BASE_DIR, Settings
 from src.db import init_db
 from src.nlp.comment_analyzer import analyze_pending_comments
-from src.nlp.content_classifier import classify_content_age_groups
+from src.nlp.content_classifier import classify_content_age_groups, classify_scitech_topics
 
 
 def main() -> None:
@@ -31,6 +35,16 @@ def main() -> None:
     yt_p.add_argument("--countries", type=str, default="", help="Comma-separated country codes (e.g. IN,US,GB)")
     yt_p.add_argument("--max-videos", type=int, default=settings.max_videos_per_country)
     yt_p.add_argument("--max-comments", type=int, default=settings.max_comments_per_video)
+
+    yth_p = sub.add_parser("collect-youtube-history", help="Collect multi-year historical YouTube viewership (no comments)")
+    yth_p.add_argument("--years", type=str, default="2020,2021,2022,2023,2024,2025,2026")
+    yth_p.add_argument("--countries", type=str, default="IN,US,GB,BR,JP,NG,AU")
+    yth_p.add_argument("--max-videos", type=int, default=50)
+
+    sci_p = sub.add_parser("collect-scitech-topics", help="Collect top-viewed YouTube videos by Science & Tech topic")
+    sci_p.add_argument("--countries", type=str, default="IN,US")
+    sci_p.add_argument("--max-videos", type=int, default=35)
+    sci_p.add_argument("--published-after", type=str, default="2021-01-01T00:00:00Z")
 
     fb_p = sub.add_parser("collect-facebook", help="Collect Facebook Page posts & comments via Meta Graph API")
     fb_p.add_argument("--max-posts", type=int, default=20)
@@ -59,6 +73,11 @@ def main() -> None:
     age_p.add_argument("--model", type=str, default=settings.anthropic_model)
     age_p.add_argument("--reclassify-all", action="store_true")
 
+    scit_p = sub.add_parser("classify-scitech-topics", help="Tag Science & Tech content sub-topics using Claude Haiku")
+    scit_p.add_argument("--max-items", type=int, default=1000)
+    scit_p.add_argument("--batch-size", type=int, default=40)
+    scit_p.add_argument("--model", type=str, default=settings.anthropic_model)
+
     exp_p = sub.add_parser("export-excel", help="Generate multi-sheet .xlsx analytics report")
     exp_p.add_argument("--out", type=Path, default=None)
     exp_p.add_argument("--platform", type=str, default="all", help="all, youtube, instagram, or facebook")
@@ -84,6 +103,29 @@ def main() -> None:
             max_comments_per_video=args.max_comments,
         )
         print(f"YouTube collection complete: {res}")
+
+    elif args.command == "collect-youtube-history":
+        yrs = [int(y.strip()) for y in args.years.split(",") if y.strip()]
+        countries = [c.strip().upper() for c in args.countries.split(",") if c.strip()]
+        res = collect_youtube_history(
+            api_key=settings.youtube_api_key,
+            db_path=settings.duckdb_path,
+            years=yrs,
+            country_codes=countries,
+            max_videos_per_year=args.max_videos,
+        )
+        print(f"YouTube historical collection complete: {res}")
+
+    elif args.command == "collect-scitech-topics":
+        countries = [c.strip().upper() for c in args.countries.split(",") if c.strip()]
+        res = collect_scitech_topics(
+            api_key=settings.youtube_api_key,
+            db_path=settings.duckdb_path,
+            country_codes=countries,
+            max_videos_per_topic=args.max_videos,
+            published_after=args.published_after,
+        )
+        print(f"Science & Tech topics collection complete: {res}")
 
     elif args.command == "collect-facebook":
         res = collect_facebook_pages(
@@ -143,6 +185,16 @@ def main() -> None:
             only_unclassified=not args.reclassify_all,
         )
         print(f"Content age classification complete: {res}")
+
+    elif args.command == "classify-scitech-topics":
+        res = classify_scitech_topics(
+            db_path=settings.duckdb_path,
+            anthropic_api_key=settings.anthropic_api_key,
+            model=args.model,
+            batch_size=args.batch_size,
+            max_items=args.max_items,
+        )
+        print(f"Science & Tech topic classification complete: {res}")
 
     elif args.command == "export-excel":
         plat = None if args.platform == "all" else args.platform

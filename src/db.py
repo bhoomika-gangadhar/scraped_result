@@ -89,11 +89,13 @@ CREATE TABLE IF NOT EXISTS fact_content (
     published_at TIMESTAMP,
     collected_at TIMESTAMP NOT NULL,
     is_demo BOOLEAN DEFAULT FALSE,
-    trending_rank INTEGER
+    trending_rank INTEGER,
+    topic_label VARCHAR
 );
 
 ALTER TABLE raw_youtube_videos ADD COLUMN IF NOT EXISTS trending_rank INTEGER;
 ALTER TABLE fact_content ADD COLUMN IF NOT EXISTS trending_rank INTEGER;
+ALTER TABLE fact_content ADD COLUMN IF NOT EXISTS topic_label VARCHAR;
 
 CREATE TABLE IF NOT EXISTS fact_comments (
     comment_pk VARCHAR PRIMARY KEY,
@@ -116,6 +118,7 @@ CREATE TABLE IF NOT EXISTS fact_comments (
 CREATE OR REPLACE VIEW vw_content_enriched AS
 SELECT
     c.*,
+    EXTRACT(YEAR FROM c.published_at)::INTEGER AS published_year,
     g.country_name,
     g.continent,
     g.internet_users_millions,

@@ -13,12 +13,15 @@ from src.analytics.queries import (
     get_comments_summary,
     get_continent_category_stats,
     get_country_category_stats,
+    get_historical_yearly_stats,
     get_india_language_stats,
     get_platform_summary,
     get_ranked_content_comparison,
     get_sample_comments,
+    get_scitech_topic_stats,
     get_side_by_side_category_ranks,
     get_top_content,
+    get_top_creators,
     get_trending_vs_most_viewed_summary,
     get_world_category_stats,
 )
@@ -92,6 +95,11 @@ def export_excel_report(
         "Comments_By_Category": get_comments_summary(db_path, group_by="category", platform=platform),
         "Comments_By_Platform": get_comments_summary(db_path, group_by="platform", platform=platform),
         "Platform_Summary": get_platform_summary(db_path),
+        "Historical_Yearly_World": get_historical_yearly_stats(db_path, scope="world", platform=platform),
+        "Historical_Yearly_India": get_historical_yearly_stats(db_path, scope="india", platform=platform),
+        "SciTech_Topics_World": get_scitech_topic_stats(db_path, scope="world", platform=platform),
+        "SciTech_Topics_India": get_scitech_topic_stats(db_path, scope="india", platform=platform),
+        "Top_Creators": get_top_creators(db_path, scope="world", platform=platform, limit=100),
         "Top_Content": get_top_content(db_path, platform=platform, limit=250),
     }
     return _write_workbook(sheets, output_path)

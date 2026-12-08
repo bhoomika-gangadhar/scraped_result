@@ -16,9 +16,12 @@ from src.analytics.queries import (
     get_comments_summary,
     get_continent_category_stats,
     get_country_category_stats,
+    get_historical_yearly_stats,
     get_india_language_stats,
     get_platform_summary,
     get_ranked_content_comparison,
+    get_scitech_topic_stats,
+    get_top_creators,
     get_trending_vs_most_viewed_summary,
     get_world_category_stats,
 )
@@ -30,7 +33,7 @@ from src.collectors.youtube import parse_iso_duration_seconds
 from src.config import BASE_DIR
 from src.db import get_connection, init_db
 from src.nlp.comment_analyzer import analyze_pending_comments
-from src.nlp.content_classifier import classify_content_age_groups
+from src.nlp.content_classifier import classify_content_age_groups, classify_scitech_topics
 
 
 class _FakeAnthropicMessages:
@@ -413,3 +416,49 @@ def test_content_age_classifier_and_age_queries(tmp_path: Path):
     age_df = get_age_group_stats(db_path, scope="india", group_by="age_category")
     assert not age_df.empty
     assert age_df.iloc[0]["target_age_group"] == "Teens & Gen Z (13-24)"
+
+
+class _FakeTopicMessages:
+    def create(self, **kwargs):
+        user_msg = kwargs["messages"][0]["content"]
+        lines = [ln for ln in user_msg.splitlines()[1:] if ":" in ln]
+        payload = [{"id": int(ln.split(":", 1)[0].strip()), "topic": "AI & Machine Learning"} for ln in lines]
+        return SimpleNamespace(
+            content=[SimpleNamespace(type="text", text=json.dumps(payload))],
+            usage=SimpleNamespace(input_tokens=100, output_tokens=60),
+        )
+
+
+def test_historical_creators_and_scitech_topics(tmp_path: Path):
+    db_path = tmp_path / "hist.duckdb"
+    init_db(db_path)
+
+    with get_connection(db_path) as con:
+        con.execute(
+            """
+            INSERT INTO fact_content (
+                content_pk, platform, platform_content_id, country_code,
+                title, creator_name, unified_category, content_format,
+                views, published_at, collected_at
+            ) VALUES
+                ('yt:IN:s1', 'youtube', 's1', 'IN', 'ChatGPT & AI Explained', 'TechGuru', 'Science & Tech', 'long_video', 900000, TIMESTAMP '2023-05-01 10:00:00', CURRENT_TIMESTAMP),
+                ('ig:IN:e1', 'instagram', 'e1', 'IN', 'JEE Physics Revision', 'physicswallah', 'Education & How-To', 'short_video', 2500000, TIMESTAMP '2025-02-10 12:00:00', CURRENT_TIMESTAMP)
+            """
+        )
+
+    res = classify_scitech_topics(
+        db_path=db_path,
+        anthropic_api_key="dummy",
+        model="claude-haiku-5-5",
+        client=SimpleNamespace(messages=_FakeTopicMessages()),
+    )
+    assert res["classified"] == 1
+
+    hist_df = get_historical_yearly_stats(db_path, scope="india", group_by="year_category")
+    assert set(hist_df["published_year"].tolist()) == {2023, 2025}
+
+    cr_df = get_top_creators(db_path, scope="india", category="Education & How-To")
+    assert cr_df.iloc[0]["creator_name"] == "physicswallah"
+
+    sci_df = get_scitech_topic_stats(db_path, scope="india")
+    assert sci_df.iloc[0]["topic_label"] == "AI & Machine Learning"

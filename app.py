@@ -11,12 +11,16 @@ from src.analytics.queries import (
     get_comments_summary,
     get_continent_category_stats,
     get_country_category_stats,
+    get_historical_yearly_stats,
     get_india_language_stats,
     get_platform_summary,
     get_ranked_content_comparison,
     get_sample_comments,
+    get_scitech_top_items,
+    get_scitech_topic_stats,
     get_side_by_side_category_ranks,
     get_top_content,
+    get_top_creators,
     get_trending_vs_most_viewed_summary,
     get_world_category_stats,
 )
@@ -82,9 +86,12 @@ m2.metric("World Content Items", f"{total_items:,}")
 m3.metric("Top World Category", top_category)
 m4.metric("Platforms Active", f"{len(plat_summary)}")
 
-tab_india, tab_fb, tab_ig, tab_mv_trend, tab_age, tab_world, tab_country, tab_comments, tab_export = st.tabs(
+tab_india, tab_hist, tab_creators, tab_scitech, tab_fb, tab_ig, tab_mv_trend, tab_age, tab_world, tab_country, tab_comments, tab_export = st.tabs(
     [
         "India Statistics",
+        "Historical (Multi-Year)",
+        "Top Creators",
+        "Science & Tech Topics",
         "Facebook",
         "Instagram",
         "Most Viewed vs. Trending",
@@ -314,6 +321,20 @@ with tab_india:
                 st.plotly_chart(fig_in_cm, use_container_width=True)
             st.dataframe(in_cm_cat_df, use_container_width=True)
 
+        in_creators_df = get_top_creators(db_path, scope="india", platform=plat_arg, limit=25)
+        if not in_creators_df.empty:
+            st.markdown("**Top Creators Driving India Viewership**")
+            fig_in_cr = px.bar(
+                in_creators_df.head(15),
+                x="creator_name",
+                y="total_views",
+                color="unified_category",
+                hover_data=["platform", "content_items"],
+                title="Top 15 India Creators by Views & Category",
+            )
+            st.plotly_chart(fig_in_cr, use_container_width=True)
+            st.dataframe(in_creators_df, use_container_width=True)
+
         in_export_path = BASE_DIR / "data" / "exports" / "india_content_report.xlsx"
         if st.button("Generate India-Only Excel Report"):
             export_india_excel_report(db_path, in_export_path, platform=plat_arg)
@@ -325,6 +346,187 @@ with tab_india:
                 file_name="india_content_report.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             )
+
+with tab_hist:
+    st.subheader("Historical Multi-Year Viewership Analysis (Across Years)")
+    st.caption("Viewership evolution by year across YouTube (2020–2026), Instagram (2018–2026), and Facebook (2017–2026).")
+    hc1, hc2 = st.columns(2)
+    with hc1:
+        hist_scope = st.radio("History Scope", ["world", "india", "continent"], horizontal=True, key="hist_scope")
+    with hc2:
+        hist_dim = st.radio(
+            "History Dimension",
+            ["year_category", "year_format", "year_only"],
+            horizontal=True,
+            key="hist_dim",
+        )
+
+    hist_df = get_historical_yearly_stats(
+        db_path,
+        scope=hist_scope,
+        group_by=hist_dim,
+        platform=plat_arg,
+        continent=None if continent_choice == "all" else continent_choice,
+    )
+    if hist_df.empty:
+        st.info("No historical timestamped records found for current filters.")
+    else:
+        yr_only_df = get_historical_yearly_stats(
+            db_path,
+            scope=hist_scope,
+            group_by="year_only",
+            platform=plat_arg,
+            continent=None if continent_choice == "all" else continent_choice,
+        )
+        ch_h1, ch_h2 = st.columns(2)
+        with ch_h1:
+            fig_yr_vol = px.bar(
+                yr_only_df,
+                x="published_year",
+                y="total_views",
+                color="region",
+                barmode="group",
+                title=f"Total Tracked Views by Year ({hist_scope.title()})",
+            )
+            st.plotly_chart(fig_yr_vol, use_container_width=True)
+        with ch_h2:
+            if hist_dim != "year_only":
+                color_dim = "unified_category" if hist_dim == "year_category" else "content_format"
+                fig_yr_share = px.bar(
+                    hist_df,
+                    x="published_year",
+                    y="yearly_view_share_pct",
+                    color=color_dim,
+                    barmode="stack",
+                    facet_row="region" if hist_scope == "continent" and continent_choice == "all" else None,
+                    title=f"Category / Format Share (%) Shift Across Years ({hist_scope.title()})",
+                    height=720 if hist_scope == "continent" and continent_choice == "all" else 420,
+                )
+                st.plotly_chart(fig_yr_share, use_container_width=True)
+            else:
+                fig_yr_shorts = px.line(
+                    yr_only_df,
+                    x="published_year",
+                    y="short_video_share_pct",
+                    color="region",
+                    markers=True,
+                    title="Short-Video View Share (%) Across Years",
+                )
+                st.plotly_chart(fig_yr_shorts, use_container_width=True)
+
+        st.dataframe(hist_df, use_container_width=True)
+
+with tab_creators:
+    st.subheader("Top Creators Leaderboard (Audit Who Drives Any Category)")
+    cr_c1, cr_c2, cr_c3 = st.columns(3)
+    with cr_c1:
+        cr_scope = st.selectbox("Scope", ["world", "india", "continent"], index=1, key="cr_scope")
+    with cr_c2:
+        all_cats = ["all"] + sorted(world_df["unified_category"].dropna().unique().tolist())
+        default_cat_idx = next((i for i, c in enumerate(all_cats) if c == "Education & How-To"), 0)
+        cr_cat = st.selectbox("Category Filter", all_cats, index=default_cat_idx, key="cr_cat")
+    with cr_c3:
+        cr_limit = st.slider("Top N Creators", min_value=10, max_value=100, value=30, step=10)
+
+    creators_df = get_top_creators(
+        db_path,
+        scope=cr_scope,
+        category=None if cr_cat == "all" else cr_cat,
+        platform=plat_arg,
+        continent=None if continent_choice == "all" else continent_choice,
+        country_code=None if country_code == "all" else country_code,
+        limit=cr_limit,
+    )
+    if creators_df.empty:
+        st.info("No creator records match these filters.")
+    else:
+        cr_ch1, cr_ch2 = st.columns(2)
+        with cr_ch1:
+            fig_cr_views = px.bar(
+                creators_df.head(20),
+                x="creator_name",
+                y="total_views",
+                color="unified_category" if cr_cat == "all" else "platform",
+                hover_data=["country_name", "content_items"],
+                title=f"Top Creators by Views ({cr_scope.title()} | {cr_cat})",
+            )
+            st.plotly_chart(fig_cr_views, use_container_width=True)
+        with cr_ch2:
+            fig_cr_pie = px.pie(
+                creators_df.head(12),
+                names="creator_name",
+                values="total_views",
+                title="Viewership Concentration Among Top 12 Creators",
+            )
+            st.plotly_chart(fig_cr_pie, use_container_width=True)
+        st.dataframe(creators_df, use_container_width=True)
+
+with tab_scitech:
+    st.subheader("Science & Tech: Most Watched Topics & Creators")
+    sci_scope = st.radio("Science & Tech Scope", ["world", "india", "continent"], horizontal=True, key="sci_scope")
+    sci_topics_df = get_scitech_topic_stats(
+        db_path,
+        scope=sci_scope,
+        platform=plat_arg,
+        continent=None if continent_choice == "all" else continent_choice,
+        by_year=False,
+    )
+    sci_yearly_df = get_scitech_topic_stats(
+        db_path,
+        scope=sci_scope,
+        platform=plat_arg,
+        continent=None if continent_choice == "all" else continent_choice,
+        by_year=True,
+    )
+
+    if sci_topics_df.empty:
+        st.info("No Science & Tech records found for current filters.")
+    else:
+        sc1, sc2 = st.columns(2)
+        with sc1:
+            fig_sci_bar = px.bar(
+                sci_topics_df,
+                x="topic_label",
+                y="total_views",
+                color="region" if sci_scope == "continent" else "engagement_rate_pct",
+                barmode="group",
+                title=f"Most Watched Topics Under Science & Tech ({sci_scope.title()})",
+            )
+            st.plotly_chart(fig_sci_bar, use_container_width=True)
+        with sc2:
+            fig_sci_pie = px.pie(
+                sci_topics_df,
+                names="topic_label",
+                values="total_views",
+                title=f"Science & Tech Topic Share ({sci_scope.title()})",
+            )
+            st.plotly_chart(fig_sci_pie, use_container_width=True)
+
+        if not sci_yearly_df.empty and "published_year" in sci_yearly_df.columns:
+            fig_sci_yr = px.line(
+                sci_yearly_df.dropna(subset=["published_year"]),
+                x="published_year",
+                y="total_views",
+                color="topic_label",
+                markers=True,
+                title=f"Science & Tech Topics Over Years ({sci_scope.title()})",
+            )
+            st.plotly_chart(fig_sci_yr, use_container_width=True)
+
+        st.dataframe(sci_topics_df, use_container_width=True)
+
+        topic_opts = ["all"] + sorted(sci_topics_df["topic_label"].unique().tolist())
+        sel_topic = st.selectbox("Filter Science & Tech Top Videos by Topic", topic_opts, index=0)
+        st.dataframe(
+            get_scitech_top_items(
+                db_path,
+                scope=sci_scope,
+                topic_label=None if sel_topic == "all" else sel_topic,
+                platform=plat_arg,
+                limit=100,
+            ),
+            use_container_width=True,
+        )
 
 with tab_fb:
     _render_platform_tab("facebook")
