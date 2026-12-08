@@ -16,6 +16,8 @@ from src.analytics.queries import (
     get_india_language_stats,
     get_meta_performance_summary,
     get_meta_top_items,
+    get_official_meta_insights,
+    get_official_meta_wvcr,
     get_platform_summary,
     get_platform_years,
     get_ranked_content_comparison,
@@ -32,8 +34,9 @@ from src.analytics.queries import (
     get_yearly_cohort_winners,
 )
 from src.collectors.demo_seed import seed_demo_data
+from src.collectors.meta_official_reports import seed_official_meta_reports
 from src.config import BASE_DIR, Settings, load_countries
-from src.db import init_db
+from src.db import get_connection, init_db
 
 st.set_page_config(
     page_title="Global & India Content Analytics",
@@ -47,7 +50,17 @@ db_path = settings.duckdb_path
 
 @st.cache_resource
 def _ensure_db_initialized(path_str: str) -> bool:
-    init_db(Path(path_str))
+    p = Path(path_str)
+    if p.exists():
+        try:
+            with get_connection(p, read_only=True) as con:
+                cnt = con.execute("SELECT COUNT(*) FROM official_meta_wvcr").fetchone()[0]
+                if cnt > 0:
+                    return True
+        except Exception:
+            pass
+    init_db(p)
+    seed_official_meta_reports(p)
     return True
 
 
@@ -305,6 +318,83 @@ def _render_meta_tab(platform_name: str) -> None:
             )
             st.plotly_chart(fig_cm_cat, use_container_width=True)
         st.dataframe(cm_cat, use_container_width=True)
+
+    st.divider()
+    st.markdown(f"### 5. Official Meta Yearly & Quarterly Reports ({label})")
+    st.caption(
+        "Official published Meta Transparency Center, Meta/IPSOS India Studies, and Meta Earnings Disclosures "
+        "(2022–2026). Stored separately so macro platform benchmarks never mix with scraped post rows above."
+    )
+    if platform_name == "facebook":
+        wvcr_view = st.radio(
+            "Facebook WVCR Resolution",
+            ["Annual Averages (2022-2026)", "Quarterly Series (2022 Q1-2026 Q2)"],
+            horizontal=True,
+            key="fb_wvcr_res",
+        )
+        is_annual = wvcr_view.startswith("Annual")
+        wvcr_df = get_official_meta_wvcr(db_path, year=year_arg, annual_summary=is_annual)
+        if not wvcr_df.empty:
+            x_col = "year" if is_annual else "period"
+            y_cols = (
+                ["avg_recommended_unconnected_pct", "avg_groups_joined_pct", "avg_with_links_pct"]
+                if is_annual
+                else ["recommended_unconnected_pct", "groups_joined_pct", "with_links_pct"]
+            )
+            fig_wvcr = px.line(
+                wvcr_df,
+                x=x_col,
+                y=y_cols,
+                markers=True,
+                title="Meta Widely Viewed Content Report (US Feed %): AI Recommended vs. Groups vs. Links",
+            )
+            st.plotly_chart(fig_wvcr, use_container_width=True)
+            st.dataframe(wvcr_df, use_container_width=True)
+
+        fb_ins = get_official_meta_insights(db_path, platform="facebook")
+        if not fb_ins.empty:
+            st.markdown("**Official Meta Global Video & Scale Disclosures (Facebook + Family of Apps)**")
+            st.dataframe(fb_ins, use_container_width=True)
+    else:
+        ig_reg_filter = "India" if scope_sel == "india" else None
+        ig_ins = get_official_meta_insights(db_path, platform="instagram", region=ig_reg_filter)
+        if not ig_ins.empty:
+            cats_sub = ig_ins[ig_ins["metric_category"] == "Top Reels Categories"]
+            reach_sub = ig_ins[ig_ins["metric_category"] != "Top Reels Categories"]
+            ic1, ic2 = st.columns(2)
+            with ic1:
+                if not cats_sub.empty:
+                    fig_ig_cat_off = px.bar(
+                        cats_sub,
+                        x="metric_name",
+                        y="metric_value",
+                        color="metric_value",
+                        title="Meta / IPSOS India Study: Top Engaged Instagram Reels Categories (%)",
+                    )
+                    st.plotly_chart(fig_ig_cat_off, use_container_width=True)
+                else:
+                    pct_sub = reach_sub[reach_sub["unit"] == "%"]
+                    if not pct_sub.empty:
+                        fig_ig_pct = px.bar(
+                            pct_sub,
+                            x="metric_name",
+                            y="metric_value",
+                            color="region",
+                            title="Meta Official Instagram Disclosures (%)",
+                        )
+                        st.plotly_chart(fig_ig_pct, use_container_width=True)
+            with ic2:
+                pct_reach = reach_sub[reach_sub["unit"] == "%"]
+                if not pct_reach.empty:
+                    fig_ig_reach = px.bar(
+                        pct_reach,
+                        x="metric_name",
+                        y="metric_value",
+                        color="region",
+                        title="Meta / IPSOS India Reach & Global Reels Benchmarks (%)",
+                    )
+                    st.plotly_chart(fig_ig_reach, use_container_width=True)
+            st.dataframe(ig_ins, use_container_width=True)
 
 
 with tab_yt:
@@ -920,3 +1010,16 @@ with tab_all:
 
     st.markdown("**Top Global Content Items Across All Platforms**")
     st.dataframe(get_top_content(db_path, platform=None, limit=100), use_container_width=True)
+
+    st.divider()
+    st.markdown("### 6. Official Meta Published Reports Summary (Facebook + Instagram Macro Context)")
+    all_wvcr_annual = get_official_meta_wvcr(db_path, year=all_year_arg, annual_summary=True)
+    all_meta_ins = get_official_meta_insights(
+        db_path, platform=None, region="India" if all_scope == "india" else None
+    )
+    if not all_wvcr_annual.empty:
+        st.markdown("**Facebook Widely Viewed Content Report — Annual Averages (2022–2026, US Organic Feed)**")
+        st.dataframe(all_wvcr_annual, use_container_width=True)
+    if not all_meta_ins.empty:
+        st.markdown(f"**Official Meta / IPSOS & Earnings Disclosures ({all_scope.title()})**")
+        st.dataframe(all_meta_ins, use_container_width=True)

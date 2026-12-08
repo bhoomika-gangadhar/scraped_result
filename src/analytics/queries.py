@@ -1231,6 +1231,77 @@ def get_sample_coverage(
     }
 
 
+def get_official_meta_wvcr(
+    db_path: Path,
+    year: int | None = None,
+    annual_summary: bool = False,
+) -> pd.DataFrame:
+    """Return Meta Widely Viewed Content Report (2022-2026) quarterly or yearly averages."""
+    where_sql = "WHERE year = ?" if year is not None else ""
+    params = [int(year)] if year is not None else []
+    if annual_summary:
+        sql = f"""
+        SELECT
+            year,
+            COUNT(*) AS quarters_reported,
+            ROUND(AVG(recommended_unconnected_pct), 2) AS avg_recommended_unconnected_pct,
+            ROUND(AVG(groups_joined_pct), 2) AS avg_groups_joined_pct,
+            ROUND(AVG(native_no_links_pct), 2) AS avg_native_no_links_pct,
+            ROUND(AVG(with_links_pct), 2) AS avg_with_links_pct,
+            ROUND(AVG(friends_followed_pct), 2) AS avg_friends_followed_pct,
+            ROUND(AVG(pages_followed_pct), 2) AS avg_pages_followed_pct,
+            MIN(scope) AS scope,
+            MIN(source_report) AS source_report
+        FROM official_meta_wvcr
+        {where_sql}
+        GROUP BY year
+        ORDER BY year ASC;
+        """
+    else:
+        sql = f"""
+        SELECT *
+        FROM official_meta_wvcr
+        {where_sql}
+        ORDER BY year ASC, quarter ASC;
+        """
+    with get_connection(db_path, read_only=True) as con:
+        return con.execute(sql, params).df()
+
+
+def get_official_meta_insights(
+    db_path: Path,
+    platform: str | None = None,
+    region: str | None = None,
+) -> pd.DataFrame:
+    """Return verified Meta Newsroom, Meta/IPSOS India, and Meta Earnings disclosures."""
+    filters: list[str] = []
+    params: list[str] = []
+    if platform and platform.lower() != "all":
+        filters.append("platform = ?")
+        params.append(platform.lower())
+    if region and region.lower() != "all":
+        filters.append("LOWER(region) = ?")
+        params.append(region.lower())
+    where_sql = ("WHERE " + " AND ".join(filters)) if filters else ""
+    sql = f"""
+    SELECT
+        platform,
+        region,
+        report_year,
+        metric_category,
+        metric_name,
+        metric_value,
+        unit,
+        source_name,
+        notes
+    FROM official_meta_platform_insights
+    {where_sql}
+    ORDER BY report_year DESC, region, metric_category, metric_value DESC;
+    """
+    with get_connection(db_path, read_only=True) as con:
+        return con.execute(sql, params).df()
+
+
 
 
 

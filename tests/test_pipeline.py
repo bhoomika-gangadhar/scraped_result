@@ -20,6 +20,8 @@ from src.analytics.queries import (
     get_india_language_stats,
     get_meta_performance_summary,
     get_meta_top_items,
+    get_official_meta_insights,
+    get_official_meta_wvcr,
     get_platform_summary,
     get_platform_years,
     get_ranked_content_comparison,
@@ -531,3 +533,13 @@ def test_historical_creators_and_scitech_topics(tmp_path: Path):
     bulk_res = import_social_dataset(jsonl_path, platform="facebook", db_path=db_path)
     assert bulk_res["posts_saved"] == 1
     assert bulk_res["rows_skipped"] == 1
+
+    from src.collectors.meta_official_reports import seed_official_meta_reports
+
+    off_res = seed_official_meta_reports(db_path)
+    assert off_res["wvcr_rows"] >= 18
+    assert off_res["insight_rows"] >= 20
+    wvcr_annual = get_official_meta_wvcr(db_path, annual_summary=True)
+    assert set(wvcr_annual["year"].tolist()) >= {2022, 2023, 2024, 2025, 2026}
+    ig_in_ins = get_official_meta_insights(db_path, platform="instagram", region="India")
+    assert not ig_in_ins.empty

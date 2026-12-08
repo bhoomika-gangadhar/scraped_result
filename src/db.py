@@ -142,6 +142,33 @@ SELECT
 FROM fact_comments cm
 JOIN dim_geography g ON cm.country_code = g.country_code
 LEFT JOIN fact_content ct ON cm.content_pk = ct.content_pk;
+
+CREATE TABLE IF NOT EXISTS official_meta_wvcr (
+    period VARCHAR PRIMARY KEY,
+    year INTEGER NOT NULL,
+    quarter INTEGER NOT NULL,
+    recommended_unconnected_pct DOUBLE,
+    groups_joined_pct DOUBLE,
+    native_no_links_pct DOUBLE,
+    with_links_pct DOUBLE,
+    friends_followed_pct DOUBLE,
+    pages_followed_pct DOUBLE,
+    scope VARCHAR NOT NULL,
+    source_report VARCHAR NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS official_meta_platform_insights (
+    insight_pk VARCHAR PRIMARY KEY,
+    platform VARCHAR NOT NULL,
+    region VARCHAR NOT NULL,
+    report_year INTEGER NOT NULL,
+    metric_category VARCHAR NOT NULL,
+    metric_name VARCHAR NOT NULL,
+    metric_value DOUBLE NOT NULL,
+    unit VARCHAR NOT NULL,
+    source_name VARCHAR NOT NULL,
+    notes VARCHAR
+);
 """
 
 

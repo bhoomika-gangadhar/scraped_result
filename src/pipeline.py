@@ -9,6 +9,7 @@ from src.analytics.excel_export import export_excel_report, export_india_excel_r
 from src.collectors.apify_social import collect_apify_facebook, collect_apify_instagram
 from src.collectors.demo_seed import seed_demo_data
 from src.collectors.facebook import collect_facebook_pages
+from src.collectors.meta_official_reports import seed_official_meta_reports
 from src.collectors.meta_templates import import_social_csv, import_social_dataset
 from src.collectors.youtube import (
     collect_scitech_topics,
@@ -27,6 +28,8 @@ def main() -> None:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("init", help="Initialize DuckDB schema and seed geography dimensions")
+
+    sub.add_parser("load-official-meta", help="Load verified Official Meta WVCR & IPSOS/Earnings reports (2022-2026)")
 
     demo_p = sub.add_parser("demo", help="Load realistic multi-continent demo data")
     demo_p.add_argument("--pending-comments", action="store_true", help="Leave comments un-analyzed for testing Haiku")
@@ -97,6 +100,10 @@ def main() -> None:
 
     if args.command == "init":
         print(f"Database initialized at {settings.duckdb_path}")
+
+    elif args.command == "load-official-meta":
+        res = seed_official_meta_reports(settings.duckdb_path)
+        print(f"Official Meta reports seeded: {res}")
 
     elif args.command == "demo":
         res = seed_demo_data(settings.duckdb_path, leave_comments_pending=args.pending_comments)
