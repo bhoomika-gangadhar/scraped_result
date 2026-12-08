@@ -9,6 +9,7 @@ from src.analytics.excel_export import export_excel_report, export_india_excel_r
 from src.collectors.apify_social import collect_apify_facebook, collect_apify_instagram
 from src.collectors.demo_seed import seed_demo_data
 from src.collectors.facebook import collect_facebook_pages
+from src.collectors.google_trends import ingest_google_trends_dir
 from src.collectors.meta_official_reports import seed_official_meta_reports
 from src.collectors.meta_templates import import_social_csv, import_social_dataset
 from src.collectors.youtube import (
@@ -30,6 +31,9 @@ def main() -> None:
     sub.add_parser("init", help="Initialize DuckDB schema and seed geography dimensions")
 
     sub.add_parser("load-official-meta", help="Load verified Official Meta WVCR & IPSOS/Earnings reports (2022-2026)")
+
+    gt_p = sub.add_parser("load-google-trends", help="Import Google Trends CSV exports under data/google_trends_results")
+    gt_p.add_argument("--dir", type=Path, default=BASE_DIR / "data" / "google_trends_results")
 
     demo_p = sub.add_parser("demo", help="Load realistic multi-continent demo data")
     demo_p.add_argument("--pending-comments", action="store_true", help="Leave comments un-analyzed for testing Haiku")
@@ -104,6 +108,10 @@ def main() -> None:
     elif args.command == "load-official-meta":
         res = seed_official_meta_reports(settings.duckdb_path)
         print(f"Official Meta reports seeded: {res}")
+
+    elif args.command == "load-google-trends":
+        res = ingest_google_trends_dir(trends_dir=args.dir, db_path=settings.duckdb_path)
+        print(f"Google Trends import complete: {res}")
 
     elif args.command == "demo":
         res = seed_demo_data(settings.duckdb_path, leave_comments_pending=args.pending_comments)

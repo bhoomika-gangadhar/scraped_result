@@ -169,6 +169,39 @@ CREATE TABLE IF NOT EXISTS official_meta_platform_insights (
     source_name VARCHAR NOT NULL,
     notes VARCHAR
 );
+
+CREATE TABLE IF NOT EXISTS google_trends_timeseries (
+    scope VARCHAR NOT NULL,
+    timeframe VARCHAR NOT NULL,
+    dt DATE NOT NULL,
+    year INTEGER NOT NULL,
+    category VARCHAR NOT NULL,
+    interest_score DOUBLE NOT NULL,
+    source_file VARCHAR NOT NULL,
+    PRIMARY KEY (scope, timeframe, dt, category)
+);
+
+CREATE TABLE IF NOT EXISTS google_trends_regions (
+    scope VARCHAR NOT NULL,
+    timeframe VARCHAR NOT NULL,
+    region VARCHAR NOT NULL,
+    category VARCHAR NOT NULL,
+    share_pct DOUBLE NOT NULL,
+    source_file VARCHAR NOT NULL,
+    PRIMARY KEY (scope, timeframe, region, category)
+);
+
+CREATE TABLE IF NOT EXISTS google_trends_related (
+    scope VARCHAR NOT NULL,
+    timeframe VARCHAR NOT NULL,
+    search_kind VARCHAR NOT NULL,
+    item_type VARCHAR NOT NULL,
+    term VARCHAR NOT NULL,
+    search_interest DOUBLE NOT NULL,
+    increase_label VARCHAR,
+    source_file VARCHAR NOT NULL,
+    PRIMARY KEY (scope, timeframe, search_kind, item_type, term)
+);
 """
 
 

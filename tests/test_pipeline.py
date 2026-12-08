@@ -16,6 +16,10 @@ from src.analytics.queries import (
     get_comments_summary,
     get_continent_category_stats,
     get_country_category_stats,
+    get_google_trends_category_summary,
+    get_google_trends_regions,
+    get_google_trends_related,
+    get_google_trends_timeseries,
     get_historical_yearly_stats,
     get_india_language_stats,
     get_meta_performance_summary,
@@ -543,3 +547,19 @@ def test_historical_creators_and_scitech_topics(tmp_path: Path):
     assert set(wvcr_annual["year"].tolist()) >= {2022, 2023, 2024, 2025, 2026}
     ig_in_ins = get_official_meta_insights(db_path, platform="instagram", region="India")
     assert not ig_in_ins.empty
+
+    from src.collectors.google_trends import ingest_google_trends_dir
+
+    gt_res = ingest_google_trends_dir(db_path=db_path)
+    assert gt_res["files_processed"] == 9
+    assert gt_res["timeseries_rows"] > 1000
+    assert gt_res["region_rows"] == 36 * 8 * 2
+    assert gt_res["related_rows"] == 150
+    gt_ts = get_google_trends_timeseries(db_path, scope="India", timeframe="5 Years (2021-2026)")
+    assert not gt_ts.empty
+    gt_sum = get_google_trends_category_summary(db_path, scope="Worldwide", timeframe="5 Years (2021-2026)")
+    assert gt_sum.iloc[0]["category"] == "food"
+    gt_reg = get_google_trends_regions(db_path, timeframe="5 Years (2021-2026)")
+    assert gt_reg["region"].nunique() == 36
+    gt_rel = get_google_trends_related(db_path, search_kind="rising", item_type="queries")
+    assert len(gt_rel) == 50
