@@ -1008,6 +1008,143 @@ def get_meta_top_items(
         return con.execute(sql, params + [limit]).df()
 
 
+def get_yearly_cohort_assessment(
+    db_path: Path,
+    scope: str = "world",
+    top_n: int = 1000,
+    year: int | None = None,
+    platform: str | None = None,
+) -> pd.DataFrame:
+    """Assess top-N Most Viewed, Most Liked, Most Shared, and Most Engaged cohorts by category per year."""
+    filters: list[str] = ["published_year IS NOT NULL"]
+    params: list[Any] = []
+    if scope == "india":
+        filters.append("country_code = 'IN'")
+    if year is not None:
+        filters.append("published_year = ?")
+        params.append(int(year))
+    if platform and platform.lower() != "all":
+        filters.append("platform = ?")
+        params.append(platform.lower())
+
+    where_sql = "WHERE " + " AND ".join(filters)
+    region_label = "'India'" if scope == "india" else "'World'"
+
+    sql = f"""
+    WITH base AS (
+        SELECT
+            published_year,
+            unified_category,
+            content_format,
+            views,
+            likes,
+            shares,
+            comments_count,
+            (likes + comments_count + shares) AS engagement,
+            ROW_NUMBER() OVER (PARTITION BY published_year ORDER BY views DESC, (likes + comments_count + shares) DESC) AS rn_viewed,
+            ROW_NUMBER() OVER (PARTITION BY published_year ORDER BY likes DESC, views DESC) AS rn_liked,
+            ROW_NUMBER() OVER (PARTITION BY published_year ORDER BY shares DESC, (likes + comments_count) DESC) AS rn_shared,
+            ROW_NUMBER() OVER (PARTITION BY published_year ORDER BY (likes + comments_count + shares) DESC, views DESC) AS rn_engaged
+        FROM vw_content_enriched
+        {where_sql}
+    ),
+    unioned AS (
+        SELECT 'Most Viewed' AS cohort, published_year, unified_category, content_format, views, likes, shares, comments_count, engagement
+        FROM base WHERE rn_viewed <= ?
+        UNION ALL
+        SELECT 'Most Liked' AS cohort, published_year, unified_category, content_format, views, likes, shares, comments_count, engagement
+        FROM base WHERE rn_liked <= ?
+        UNION ALL
+        SELECT 'Most Shared' AS cohort, published_year, unified_category, content_format, views, likes, shares, comments_count, engagement
+        FROM base WHERE rn_shared <= ? AND shares > 0
+        UNION ALL
+        SELECT 'Most Engaged' AS cohort, published_year, unified_category, content_format, views, likes, shares, comments_count, engagement
+        FROM base WHERE rn_engaged <= ?
+    ),
+    agg AS (
+        SELECT
+            {region_label} AS region,
+            published_year,
+            cohort,
+            unified_category,
+            COUNT(*) AS items_in_cohort,
+            SUM(views) AS total_views,
+            SUM(likes) AS total_likes,
+            SUM(shares) AS total_shares,
+            SUM(comments_count) AS total_comments,
+            SUM(engagement) AS total_engagement,
+            COUNT(*) FILTER (WHERE content_format = 'short_video') AS reels_short_items,
+            COUNT(*) FILTER (WHERE content_format = 'long_video') AS long_video_items,
+            COUNT(*) FILTER (WHERE content_format = 'post') AS post_items
+        FROM unioned
+        GROUP BY published_year, cohort, unified_category
+    )
+    SELECT
+        region,
+        published_year,
+        cohort,
+        unified_category,
+        items_in_cohort,
+        ROUND(items_in_cohort * 100.0 / NULLIF(SUM(items_in_cohort) OVER (PARTITION BY published_year, cohort), 0), 2)
+            AS cohort_item_share_pct,
+        total_views,
+        ROUND(total_views * 100.0 / NULLIF(SUM(total_views) OVER (PARTITION BY published_year, cohort), 0), 2)
+            AS view_share_pct,
+        total_likes,
+        ROUND(total_likes * 100.0 / NULLIF(SUM(total_likes) OVER (PARTITION BY published_year, cohort), 0), 2)
+            AS like_share_pct,
+        total_shares,
+        ROUND(total_shares * 100.0 / NULLIF(SUM(total_shares) OVER (PARTITION BY published_year, cohort), 0), 2)
+            AS share_share_pct,
+        total_comments,
+        total_engagement,
+        ROUND(total_engagement * 100.0 / NULLIF(SUM(total_engagement) OVER (PARTITION BY published_year, cohort), 0), 2)
+            AS engagement_share_pct,
+        reels_short_items,
+        long_video_items,
+        post_items
+    FROM agg
+    ORDER BY published_year DESC, cohort, total_engagement DESC, total_views DESC;
+    """
+    with get_connection(db_path, read_only=True) as con:
+        return con.execute(sql, params + [top_n, top_n, top_n, top_n]).df()
+
+
+def get_yearly_cohort_winners(
+    db_path: Path,
+    scope: str = "world",
+    top_n: int = 1000,
+    platform: str | None = None,
+) -> pd.DataFrame:
+    """Return #1 winning category per year for Most Viewed, Most Liked, Most Shared, and Most Engaged."""
+    df = get_yearly_cohort_assessment(db_path, scope=scope, top_n=top_n, platform=platform)
+    if df.empty:
+        return df
+
+    metric_col = {
+        "Most Viewed": "total_views",
+        "Most Liked": "total_likes",
+        "Most Shared": "total_shares",
+        "Most Engaged": "total_engagement",
+    }
+    rows: list[dict[str, Any]] = []
+    for (region, yr), grp in df.groupby(["region", "published_year"], sort=False):
+        entry: dict[str, Any] = {"region": region, "published_year": int(yr)}
+        for cohort_name in ("Most Viewed", "Most Liked", "Most Shared", "Most Engaged"):
+            sub = grp[grp["cohort"] == cohort_name]
+            if sub.empty:
+                entry[f"{cohort_name}_Top_Category"] = "No Share Data" if cohort_name == "Most Shared" else "-"
+                entry[f"{cohort_name}_Items"] = 0
+            else:
+                top_row = sub.sort_values(metric_col[cohort_name], ascending=False).iloc[0]
+                entry[f"{cohort_name}_Top_Category"] = top_row["unified_category"]
+                entry[f"{cohort_name}_Items"] = int(sub["items_in_cohort"].sum())
+        rows.append(entry)
+
+    return pd.DataFrame(rows).sort_values("published_year", ascending=False).reset_index(drop=True)
+
+
+
 
 
 

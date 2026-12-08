@@ -27,6 +27,8 @@ from src.analytics.queries import (
     get_top_creators,
     get_trending_vs_most_viewed_summary,
     get_world_category_stats,
+    get_yearly_cohort_assessment,
+    get_yearly_cohort_winners,
 )
 from src.collectors.demo_seed import seed_demo_data
 from src.config import BASE_DIR, Settings, load_countries
@@ -66,13 +68,7 @@ with st.sidebar:
 
     platform_choice = st.selectbox("Platform", ["all", "youtube", "instagram", "facebook"], index=0)
     countries = load_countries()
-    continents = ["all"] + sorted({c["continent"] for c in countries})
-    continent_choice = st.selectbox("Continent", continents, index=0)
-
-    filtered_countries = [
-        c for c in countries if continent_choice == "all" or c["continent"] == continent_choice
-    ]
-    country_options = ["all"] + [f"{c['country_code']} - {c['country_name']}" for c in filtered_countries]
+    country_options = ["all"] + [f"{c['country_code']} - {c['country_name']}" for c in countries]
     default_idx = next((i for i, x in enumerate(country_options) if x.startswith("IN -")), 0)
     country_label = st.selectbox("Country (Deep-Dive)", country_options, index=default_idx)
     country_code = "all" if country_label == "all" else country_label.split(" - ")[0]
@@ -98,17 +94,17 @@ m2.metric("World Content Items", f"{total_items:,}")
 m3.metric("Top World Category", top_category)
 m4.metric("Platforms Active", f"{len(plat_summary)}")
 
-tab_india, tab_hist, tab_creators, tab_scitech, tab_fb, tab_ig, tab_mv_trend, tab_age, tab_world, tab_country, tab_comments, tab_export = st.tabs(
+tab_cohort, tab_india, tab_fb, tab_ig, tab_creators, tab_scitech, tab_mv_trend, tab_age, tab_world, tab_country, tab_comments, tab_export = st.tabs(
     [
+        "Yearly Cohort Analysis",
         "India Statistics",
-        "Historical (Multi-Year)",
-        "Top Creators",
-        "Science & Tech Topics",
         "Facebook",
         "Instagram",
+        "Top Creators",
+        "Science & Tech Topics",
         "Most Viewed vs. Trending",
         "Age Groups",
-        "World & Continents",
+        "World Overview",
         "Country Deep-Dive",
         "Comments Analysis",
         "Excel Exports",
@@ -126,8 +122,8 @@ def _render_platform_tab(platform_name: str) -> None:
     )
 
     scope_sel = st.radio(
-        f"{label} Geography Scope",
-        ["world", "india", "continent"],
+        f"{label} Scope",
+        ["world", "india"],
         horizontal=True,
         key=f"{platform_name}_scope",
     )
@@ -406,80 +402,80 @@ with tab_india:
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             )
 
-with tab_hist:
-    st.subheader("Historical Multi-Year Viewership Analysis (Across Years)")
-    st.caption("Viewership evolution by year across YouTube (2020–2026), Instagram (2018–2026), and Facebook (2017–2026).")
-    hc1, hc2 = st.columns(2)
-    with hc1:
-        hist_scope = st.radio("History Scope", ["world", "india", "continent"], horizontal=True, key="hist_scope")
-    with hc2:
-        hist_dim = st.radio(
-            "History Dimension",
-            ["year_category", "year_format", "year_only"],
-            horizontal=True,
-            key="hist_dim",
-        )
-
-    hist_df = get_historical_yearly_stats(
-        db_path,
-        scope=hist_scope,
-        group_by=hist_dim,
-        platform=plat_arg,
-        continent=None if continent_choice == "all" else continent_choice,
+with tab_cohort:
+    st.subheader("Yearly Cohort Assessment: Top 1000 Most Viewed, Liked, Shared & Engaged (India & World)")
+    st.caption(
+        "For each year, takes up to Top N items per cohort (Most Viewed, Most Liked, Most Shared, Most Engaged) "
+        "and assesses category distribution for India and World. (Note: YouTube & Instagram public APIs return 0 shares; "
+        "shares are populated from Facebook posts.)"
     )
-    if hist_df.empty:
-        st.info("No historical timestamped records found for current filters.")
-    else:
-        yr_only_df = get_historical_yearly_stats(
-            db_path,
-            scope=hist_scope,
-            group_by="year_only",
-            platform=plat_arg,
-            continent=None if continent_choice == "all" else continent_choice,
+    yc1, yc2, yc3 = st.columns(3)
+    with yc1:
+        cohort_scope = st.radio("Region", ["india", "world"], horizontal=True, key="cohort_scope")
+    with yc2:
+        cohort_top_n = st.number_input("Top N per Cohort", min_value=50, max_value=2000, value=1000, step=50)
+    with yc3:
+        winners_df = get_yearly_cohort_winners(
+            db_path, scope=cohort_scope, top_n=int(cohort_top_n), platform=plat_arg
         )
-        ch_h1, ch_h2 = st.columns(2)
-        with ch_h1:
-            fig_yr_vol = px.bar(
-                yr_only_df,
-                x="published_year",
-                y="total_views",
-                color="region",
-                barmode="group",
-                title=f"Total Tracked Views by Year ({hist_scope.title()})",
-            )
-            st.plotly_chart(fig_yr_vol, use_container_width=True)
-        with ch_h2:
-            if hist_dim != "year_only":
-                color_dim = "unified_category" if hist_dim == "year_category" else "content_format"
-                fig_yr_share = px.bar(
-                    hist_df,
-                    x="published_year",
-                    y="yearly_view_share_pct",
-                    color=color_dim,
-                    barmode="stack",
-                    facet_row="region" if hist_scope == "continent" and continent_choice == "all" else None,
-                    title=f"Category / Format Share (%) Shift Across Years ({hist_scope.title()})",
-                    height=720 if hist_scope == "continent" and continent_choice == "all" else 420,
-                )
-                st.plotly_chart(fig_yr_share, use_container_width=True)
-            else:
-                fig_yr_shorts = px.line(
-                    yr_only_df,
-                    x="published_year",
-                    y="short_video_share_pct",
-                    color="region",
-                    markers=True,
-                    title="Short-Video View Share (%) Across Years",
-                )
-                st.plotly_chart(fig_yr_shorts, use_container_width=True)
+        yr_opts = ["All Years"] + (
+            [str(y) for y in winners_df["published_year"].tolist()] if not winners_df.empty else []
+        )
+        sel_yr = st.selectbox("Filter Year", yr_opts, index=0, key="cohort_year_sel")
 
-        st.dataframe(hist_df, use_container_width=True)
+    yr_arg = None if sel_yr == "All Years" else int(sel_yr)
+    cohort_df = get_yearly_cohort_assessment(
+        db_path, scope=cohort_scope, top_n=int(cohort_top_n), year=yr_arg, platform=plat_arg
+    )
+
+    if cohort_df.empty:
+        st.info("No records found for this region/year selection.")
+    else:
+        st.markdown(f"**Yearly #1 Category Winners ({cohort_scope.title()}, Top {int(cohort_top_n)} per Cohort)**")
+        st.dataframe(winners_df, use_container_width=True)
+
+        cc_1, cc_2 = st.columns(2)
+        with cc_1:
+            fig_coh_cat = px.bar(
+                cohort_df if yr_arg is not None else cohort_df.groupby(["cohort", "unified_category"], as_index=False)[["items_in_cohort", "total_views", "total_engagement"]].sum(),
+                x="unified_category",
+                y="engagement_share_pct" if yr_arg is not None else "items_in_cohort",
+                color="cohort",
+                barmode="group",
+                title=(
+                    f"{cohort_scope.title()} ({sel_yr}): Category Share (%) Across 4 Cohorts"
+                    if yr_arg is not None
+                    else f"{cohort_scope.title()} (All Years): Category Item Counts Across 4 Cohorts"
+                ),
+            )
+            st.plotly_chart(fig_coh_cat, use_container_width=True)
+        with cc_2:
+            sel_cohort_trend = st.selectbox(
+                "Cohort for Multi-Year Trend Chart",
+                ["Most Viewed", "Most Liked", "Most Shared", "Most Engaged"],
+                index=0,
+                key="cohort_trend_sel",
+            )
+            trend_sub = cohort_df[cohort_df["cohort"] == sel_cohort_trend]
+            if not trend_sub.empty:
+                fig_coh_yr = px.bar(
+                    trend_sub,
+                    x="published_year",
+                    y="cohort_item_share_pct",
+                    color="unified_category",
+                    barmode="stack",
+                    title=f"{cohort_scope.title()}: {sel_cohort_trend} Category Share (%) Across Years",
+                )
+                st.plotly_chart(fig_coh_yr, use_container_width=True)
+
+        st.markdown(f"**Full Cohort x Category Breakdown ({cohort_scope.title()}, {sel_yr})**")
+        st.dataframe(cohort_df, use_container_width=True)
 
 with tab_creators:
     st.subheader("Top Creators Leaderboard (Audit Who Drives Any Category)")
     cr_c1, cr_c2, cr_c3 = st.columns(3)
     with cr_c1:
-        cr_scope = st.selectbox("Scope", ["world", "india", "continent"], index=1, key="cr_scope")
+        cr_scope = st.selectbox("Scope", ["india", "world"], index=0, key="cr_scope")
     with cr_c2:
         all_cats = ["all"] + sorted(world_df["unified_category"].dropna().unique().tolist())
         default_cat_idx = next((i for i, c in enumerate(all_cats) if c == "Education & How-To"), 0)
@@ -492,7 +488,6 @@ with tab_creators:
         scope=cr_scope,
         category=None if cr_cat == "all" else cr_cat,
         platform=plat_arg,
-        continent=None if continent_choice == "all" else continent_choice,
         country_code=None if country_code == "all" else country_code,
         limit=cr_limit,
     )
@@ -522,19 +517,17 @@ with tab_creators:
 
 with tab_scitech:
     st.subheader("Science & Tech: Most Watched Topics & Creators")
-    sci_scope = st.radio("Science & Tech Scope", ["world", "india", "continent"], horizontal=True, key="sci_scope")
+    sci_scope = st.radio("Science & Tech Scope", ["world", "india"], horizontal=True, key="sci_scope")
     sci_topics_df = get_scitech_topic_stats(
         db_path,
         scope=sci_scope,
         platform=plat_arg,
-        continent=None if continent_choice == "all" else continent_choice,
         by_year=False,
     )
     sci_yearly_df = get_scitech_topic_stats(
         db_path,
         scope=sci_scope,
         platform=plat_arg,
-        continent=None if continent_choice == "all" else continent_choice,
         by_year=True,
     )
 
@@ -594,10 +587,10 @@ with tab_ig:
     _render_platform_tab("instagram")
 
 with tab_mv_trend:
-    st.subheader("Most Viewed vs. Trending Comparison: India, Continents & Whole World")
+    st.subheader("Most Viewed vs. Trending Comparison: India & Whole World")
     col_s1, col_s2 = st.columns(2)
     with col_s1:
-        scope_choice = st.selectbox("Scope", ["india", "continent", "world"], index=1)
+        scope_choice = st.selectbox("Scope", ["india", "world"], index=0)
     with col_s2:
         group_choice = st.selectbox("Group By", ["category", "content_type", "both"], index=0)
 
@@ -606,7 +599,6 @@ with tab_mv_trend:
         scope=scope_choice,
         group_by=group_choice,
         platform=plat_arg,
-        continent=None if continent_choice == "all" else continent_choice,
     )
 
     if not comp_df.empty:
@@ -649,7 +641,6 @@ with tab_mv_trend:
         db_path,
         scope=scope_choice,
         platform=plat_arg,
-        continent=None if continent_choice == "all" else continent_choice,
     )
     st.dataframe(sbs_mv, use_container_width=True)
 
@@ -668,7 +659,6 @@ with tab_mv_trend:
         scope=scope_choice,
         sort_by=item_sort,
         platform=plat_arg,
-        continent=None if continent_choice == "all" else continent_choice,
         limit=100,
     )
     st.dataframe(ranked_items_df, use_container_width=True)
@@ -681,7 +671,7 @@ with tab_age:
     )
     age_scope = st.radio(
         "Age Group Scope",
-        ["india", "continent", "world"],
+        ["india", "world"],
         horizontal=True,
         key="age_scope_radio",
     )
@@ -690,21 +680,18 @@ with tab_age:
         scope=age_scope,
         group_by="age_only",
         platform=plat_arg,
-        continent=None if continent_choice == "all" else continent_choice,
     )
     age_cat_df = get_age_group_stats(
         db_path,
         scope=age_scope,
         group_by="age_category",
         platform=plat_arg,
-        continent=None if continent_choice == "all" else continent_choice,
     )
     age_country_df = get_age_group_stats(
         db_path,
-        scope="world" if age_scope == "world" else age_scope,
+        scope=age_scope,
         group_by="age_country",
         platform=plat_arg,
-        continent=None if continent_choice == "all" else continent_choice,
     )
 
     if not age_only_df.empty:
@@ -761,7 +748,7 @@ with tab_age:
         st.dataframe(age_country_df, use_container_width=True)
 
 with tab_world:
-    st.subheader("World Category Viewership Share")
+    st.subheader("World Overview (India vs. World Category Share)")
     c1, c2 = st.columns(2)
     with c1:
         fig_world = px.bar(
@@ -782,38 +769,13 @@ with tab_world:
         )
         st.plotly_chart(fig_plat, use_container_width=True)
 
-    st.subheader("Continent x Category Over-Index Heatmap (vs. World Average = 1.0)")
-    cont_df = get_continent_category_stats(db_path, platform=plat_arg)
-    if not cont_df.empty:
-        pivot_idx = cont_df.pivot(
-            index="continent", columns="unified_category", values="over_index_vs_world"
-        ).fillna(0)
-        fig_heat = px.imshow(
-            pivot_idx,
-            text_auto=True,
-            aspect="auto",
-            color_continuous_scale="RdBu",
-            color_continuous_midpoint=1.0,
-            title="Regional Category Over-Index (>1.0 means stronger than global average)",
-        )
-        st.plotly_chart(fig_heat, use_container_width=True)
-
-        fig_cont_views = px.bar(
-            cont_df,
-            x="continent",
-            y="total_views",
-            color="unified_category",
-            title="Continent Viewership Volume by Category",
-        )
-        st.plotly_chart(fig_cont_views, use_container_width=True)
-        st.dataframe(cont_df, use_container_width=True)
+    st.dataframe(world_df, use_container_width=True)
 
 with tab_country:
     st.subheader(f"Country Viewership vs. World ({country_label})")
     c_df = get_country_category_stats(
         db_path,
         platform=plat_arg,
-        continent=None if continent_choice == "all" else continent_choice,
         country_code=None if country_code == "all" else country_code,
     )
     if not c_df.empty:

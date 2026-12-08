@@ -26,6 +26,8 @@ from src.analytics.queries import (
     get_top_creators,
     get_trending_vs_most_viewed_summary,
     get_world_category_stats,
+    get_yearly_cohort_assessment,
+    get_yearly_cohort_winners,
 )
 from src.collectors.apify_social import collect_apify_facebook, collect_apify_instagram
 from src.collectors.demo_seed import seed_demo_data
@@ -469,3 +471,9 @@ def test_historical_creators_and_scitech_topics(tmp_path: Path):
     assert meta_fmt.iloc[0]["format_label"] == "Reels / Short Video"
     meta_top = get_meta_top_items(db_path, platform="instagram", scope="india", sort_by="engagement")
     assert meta_top.iloc[0]["creator_name"] == "physicswallah"
+
+    yc_df = get_yearly_cohort_assessment(db_path, scope="india", top_n=1000)
+    assert not yc_df.empty
+    assert set(yc_df["cohort"].unique()) >= {"Most Viewed", "Most Liked", "Most Engaged"}
+    yw_df = get_yearly_cohort_winners(db_path, scope="india", top_n=1000)
+    assert set(yw_df["published_year"].tolist()) == {2023, 2025}
