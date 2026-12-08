@@ -1011,11 +1011,14 @@ def get_meta_top_items(
 def get_yearly_cohort_assessment(
     db_path: Path,
     scope: str = "world",
-    top_n: int = 1000,
+    top_n: int | None = None,
     year: int | None = None,
     platform: str | None = None,
 ) -> pd.DataFrame:
-    """Assess top-N Most Viewed, Most Liked, Most Shared, and Most Engaged cohorts by category per year."""
+    """Assess Most Viewed, Most Liked, Most Shared, and Most Engaged cohorts by category per year.
+
+    When top_n is None (or <= 0), uses all available items in each year.
+    """
     filters: list[str] = ["published_year IS NOT NULL"]
     params: list[Any] = []
     if scope == "india":
@@ -1029,6 +1032,12 @@ def get_yearly_cohort_assessment(
 
     where_sql = "WHERE " + " AND ".join(filters)
     region_label = "'India'" if scope == "india" else "'World'"
+    use_cap = top_n is not None and top_n > 0
+    cap_viewed = "WHERE rn_viewed <= ?" if use_cap else ""
+    cap_liked = "WHERE rn_liked <= ?" if use_cap else ""
+    cap_shared = "WHERE rn_shared <= ? AND shares > 0" if use_cap else "WHERE shares > 0"
+    cap_engaged = "WHERE rn_engaged <= ?" if use_cap else ""
+    cap_params = [top_n, top_n, top_n, top_n] if use_cap else []
 
     sql = f"""
     WITH base AS (
@@ -1050,16 +1059,16 @@ def get_yearly_cohort_assessment(
     ),
     unioned AS (
         SELECT 'Most Viewed' AS cohort, published_year, unified_category, content_format, views, likes, shares, comments_count, engagement
-        FROM base WHERE rn_viewed <= ?
+        FROM base {cap_viewed}
         UNION ALL
         SELECT 'Most Liked' AS cohort, published_year, unified_category, content_format, views, likes, shares, comments_count, engagement
-        FROM base WHERE rn_liked <= ?
+        FROM base {cap_liked}
         UNION ALL
         SELECT 'Most Shared' AS cohort, published_year, unified_category, content_format, views, likes, shares, comments_count, engagement
-        FROM base WHERE rn_shared <= ? AND shares > 0
+        FROM base {cap_shared}
         UNION ALL
         SELECT 'Most Engaged' AS cohort, published_year, unified_category, content_format, views, likes, shares, comments_count, engagement
-        FROM base WHERE rn_engaged <= ?
+        FROM base {cap_engaged}
     ),
     agg AS (
         SELECT
@@ -1107,13 +1116,13 @@ def get_yearly_cohort_assessment(
     ORDER BY published_year DESC, cohort, total_engagement DESC, total_views DESC;
     """
     with get_connection(db_path, read_only=True) as con:
-        return con.execute(sql, params + [top_n, top_n, top_n, top_n]).df()
+        return con.execute(sql, params + cap_params).df()
 
 
 def get_yearly_cohort_winners(
     db_path: Path,
     scope: str = "world",
-    top_n: int = 1000,
+    top_n: int | None = None,
     platform: str | None = None,
 ) -> pd.DataFrame:
     """Return #1 winning category per year for Most Viewed, Most Liked, Most Shared, and Most Engaged."""

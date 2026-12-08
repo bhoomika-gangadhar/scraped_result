@@ -472,8 +472,8 @@ def test_historical_creators_and_scitech_topics(tmp_path: Path):
     meta_top = get_meta_top_items(db_path, platform="instagram", scope="india", sort_by="engagement")
     assert meta_top.iloc[0]["creator_name"] == "physicswallah"
 
-    yc_df = get_yearly_cohort_assessment(db_path, scope="india", top_n=1000)
+    yc_df = get_yearly_cohort_assessment(db_path, scope="india", top_n=None)
     assert not yc_df.empty
     assert set(yc_df["cohort"].unique()) >= {"Most Viewed", "Most Liked", "Most Engaged"}
-    yw_df = get_yearly_cohort_winners(db_path, scope="india", top_n=1000)
+    yw_df = get_yearly_cohort_winners(db_path, scope="india", top_n=None)
     assert set(yw_df["published_year"].tolist()) == {2023, 2025}

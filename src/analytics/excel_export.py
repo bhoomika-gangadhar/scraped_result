@@ -67,10 +67,10 @@ def export_excel_report(
 ) -> Path:
     """Export World, Continent, India, Category, Trending vs Most Viewed, and Comment stats."""
     sheets: dict[str, pd.DataFrame] = {
-        "Yearly_Winners_India": get_yearly_cohort_winners(db_path, scope="india", top_n=1000, platform=platform),
-        "Yearly_Winners_World": get_yearly_cohort_winners(db_path, scope="world", top_n=1000, platform=platform),
-        "Yearly_Cohort_India": get_yearly_cohort_assessment(db_path, scope="india", top_n=1000, platform=platform),
-        "Yearly_Cohort_World": get_yearly_cohort_assessment(db_path, scope="world", top_n=1000, platform=platform),
+        "Yearly_Winners_India": get_yearly_cohort_winners(db_path, scope="india", top_n=None, platform=platform),
+        "Yearly_Winners_World": get_yearly_cohort_winners(db_path, scope="world", top_n=None, platform=platform),
+        "Yearly_Cohort_India": get_yearly_cohort_assessment(db_path, scope="india", top_n=None, platform=platform),
+        "Yearly_Cohort_World": get_yearly_cohort_assessment(db_path, scope="world", top_n=None, platform=platform),
         "SideBySide_India": get_side_by_side_category_ranks(db_path, scope="india", platform=platform),
         "SideBySide_World": get_side_by_side_category_ranks(db_path, scope="world", platform=platform),
         "SideBySide_Continents": get_side_by_side_category_ranks(db_path, scope="continent", platform=platform),
@@ -130,8 +130,8 @@ def export_india_excel_report(
 ) -> Path:
     """Export a standalone India-only workbook comparing Trending and Most Viewed content."""
     sheets: dict[str, pd.DataFrame] = {
-        "India_Yearly_Winners": get_yearly_cohort_winners(db_path, scope="india", top_n=1000, platform=platform),
-        "India_Yearly_Cohorts": get_yearly_cohort_assessment(db_path, scope="india", top_n=1000, platform=platform),
+        "India_Yearly_Winners": get_yearly_cohort_winners(db_path, scope="india", top_n=None, platform=platform),
+        "India_Yearly_Cohorts": get_yearly_cohort_assessment(db_path, scope="india", top_n=None, platform=platform),
         "India_SideBySide_Ranks": get_side_by_side_category_ranks(db_path, scope="india", platform=platform),
         "India_Category_Comparison": get_trending_vs_most_viewed_summary(
             db_path, scope="india", group_by="category", platform=platform

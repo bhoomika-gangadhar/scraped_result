@@ -403,20 +403,27 @@ with tab_india:
             )
 
 with tab_cohort:
-    st.subheader("Yearly Cohort Assessment: Top 1000 Most Viewed, Liked, Shared & Engaged (India & World)")
+    st.subheader("Yearly Assessment: Most Viewed, Liked, Shared & Engaged (India & World)")
     st.caption(
-        "For each year, takes up to Top N items per cohort (Most Viewed, Most Liked, Most Shared, Most Engaged) "
-        "and assesses category distribution for India and World. (Note: YouTube & Instagram public APIs return 0 shares; "
+        "Uses all available items per year across Most Viewed, Most Liked, Most Shared, and Most Engaged "
+        "to assess category distribution for India and World. (Note: YouTube & Instagram public APIs return 0 shares; "
         "shares are populated from Facebook posts.)"
     )
     yc1, yc2, yc3 = st.columns(3)
     with yc1:
         cohort_scope = st.radio("Region", ["india", "world"], horizontal=True, key="cohort_scope")
     with yc2:
-        cohort_top_n = st.number_input("Top N per Cohort", min_value=50, max_value=2000, value=1000, step=50)
+        cohort_top_n = st.number_input(
+            "Top N Cap (0 = All Available Items)",
+            min_value=0,
+            max_value=50000,
+            value=0,
+            step=100,
+        )
+    top_n_arg = None if int(cohort_top_n) == 0 else int(cohort_top_n)
     with yc3:
         winners_df = get_yearly_cohort_winners(
-            db_path, scope=cohort_scope, top_n=int(cohort_top_n), platform=plat_arg
+            db_path, scope=cohort_scope, top_n=top_n_arg, platform=plat_arg
         )
         yr_opts = ["All Years"] + (
             [str(y) for y in winners_df["published_year"].tolist()] if not winners_df.empty else []
@@ -425,13 +432,14 @@ with tab_cohort:
 
     yr_arg = None if sel_yr == "All Years" else int(sel_yr)
     cohort_df = get_yearly_cohort_assessment(
-        db_path, scope=cohort_scope, top_n=int(cohort_top_n), year=yr_arg, platform=plat_arg
+        db_path, scope=cohort_scope, top_n=top_n_arg, year=yr_arg, platform=plat_arg
     )
 
     if cohort_df.empty:
         st.info("No records found for this region/year selection.")
     else:
-        st.markdown(f"**Yearly #1 Category Winners ({cohort_scope.title()}, Top {int(cohort_top_n)} per Cohort)**")
+        cap_label = "All Available Items" if top_n_arg is None else f"Top {top_n_arg}"
+        st.markdown(f"**Yearly #1 Category Winners ({cohort_scope.title()}, {cap_label})**")
         st.dataframe(winners_df, use_container_width=True)
 
         cc_1, cc_2 = st.columns(2)
