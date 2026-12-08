@@ -23,6 +23,7 @@ from src.analytics.queries import (
     get_platform_summary,
     get_platform_years,
     get_ranked_content_comparison,
+    get_sample_coverage,
     get_scitech_topic_stats,
     get_top_creators,
     get_trending_vs_most_viewed_summary,
@@ -496,3 +497,37 @@ def test_historical_creators_and_scitech_topics(tmp_path: Path):
     plat_2025 = get_platform_summary(db_path, scope="india", year=2025)
     assert not plat_2025.empty
     assert "view_share_pct" in plat_2025.columns
+
+    cov = get_sample_coverage(db_path, platform="instagram", scope="india", year=2025)
+    assert cov["items_count"] >= 1
+    assert cov["unique_creators"] >= 1
+
+    from src.collectors.meta_templates import import_social_dataset
+
+    jsonl_path = tmp_path / "bulk_fb.jsonl"
+    jsonl_path.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "id": "fb_bulk_1",
+                        "page_name": "ISRO",
+                        "country_code": "IN",
+                        "message": "Chandrayaan mission highlight",
+                        "page_category": "science",
+                        "type": "Reel",
+                        "video_views": 4200000,
+                        "reactions": 310000,
+                        "comments": 14000,
+                        "shares": 28000,
+                        "created_at": "2024-08-23T12:00:00Z",
+                    }
+                ),
+                json.dumps({"id": "fb_empty_stub", "likes": 0, "views": 0, "created_at": "2024-01-01"}),
+            ]
+        ),
+        encoding="utf-8",
+    )
+    bulk_res = import_social_dataset(jsonl_path, platform="facebook", db_path=db_path)
+    assert bulk_res["posts_saved"] == 1
+    assert bulk_res["rows_skipped"] == 1

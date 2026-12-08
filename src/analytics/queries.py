@@ -1194,6 +1194,43 @@ def get_yearly_cohort_winners(
     return pd.DataFrame(rows).sort_values("published_year", ascending=False).reset_index(drop=True)
 
 
+def get_sample_coverage(
+    db_path: Path,
+    platform: str | None = None,
+    scope: str = "world",
+    year: int | None = None,
+) -> dict[str, Any]:
+    """Return sample size, unique creator count, country coverage, and date span for integrity checks."""
+    where_sql, params = _build_scope_where(scope=scope, platform=platform, year=year)
+    sql = f"""
+    SELECT
+        COUNT(*) AS items_count,
+        COUNT(DISTINCT NULLIF(creator_name, '')) AS unique_creators,
+        COUNT(DISTINCT country_code) AS countries_covered,
+        MIN(published_at) AS min_published,
+        MAX(published_at) AS max_published
+    FROM vw_content_enriched
+    {where_sql};
+    """
+    with get_connection(db_path, read_only=True) as con:
+        row = con.execute(sql, params).fetchone()
+    if not row:
+        return {
+            "items_count": 0,
+            "unique_creators": 0,
+            "countries_covered": 0,
+            "min_published": None,
+            "max_published": None,
+        }
+    return {
+        "items_count": int(row[0] or 0),
+        "unique_creators": int(row[1] or 0),
+        "countries_covered": int(row[2] or 0),
+        "min_published": str(row[3])[:10] if row[3] else None,
+        "max_published": str(row[4])[:10] if row[4] else None,
+    }
+
+
 
 
 

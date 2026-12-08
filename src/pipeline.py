@@ -9,7 +9,7 @@ from src.analytics.excel_export import export_excel_report, export_india_excel_r
 from src.collectors.apify_social import collect_apify_facebook, collect_apify_instagram
 from src.collectors.demo_seed import seed_demo_data
 from src.collectors.facebook import collect_facebook_pages
-from src.collectors.meta_templates import import_social_csv
+from src.collectors.meta_templates import import_social_csv, import_social_dataset
 from src.collectors.youtube import (
     collect_scitech_topics,
     collect_youtube_history,
@@ -60,6 +60,15 @@ def main() -> None:
     imp_p.add_argument("--platform", required=True, choices=["instagram", "facebook"])
     imp_p.add_argument("--csv", required=True, type=Path)
     imp_p.add_argument("--comments-csv", type=Path, default=None)
+
+    bulk_p = sub.add_parser(
+        "import-dataset",
+        help="Import bulk FB/IG datasets from CSV, JSON, JSONL, or Parquet (Bright Data / CrowdTangle / Apify)",
+    )
+    bulk_p.add_argument("--platform", required=True, choices=["instagram", "facebook"])
+    bulk_p.add_argument("--file", required=True, type=Path)
+    bulk_p.add_argument("--default-country", type=str, default="US")
+    bulk_p.add_argument("--default-category", type=str, default="entertainment")
 
     nlp_p = sub.add_parser("analyze-comments", help="Classify pending comments using Claude Haiku")
     nlp_p.add_argument("--max-comments", type=int, default=1000)
@@ -163,6 +172,16 @@ def main() -> None:
             comments_csv_path=args.comments_csv,
         )
         print(f"Social CSV import complete: {res}")
+
+    elif args.command == "import-dataset":
+        res = import_social_dataset(
+            file_path=args.file,
+            platform=args.platform,
+            db_path=settings.duckdb_path,
+            default_country_code=args.default_country,
+            default_category=args.default_category,
+        )
+        print(f"Bulk dataset import complete: {res}")
 
     elif args.command == "analyze-comments":
         res = analyze_pending_comments(

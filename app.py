@@ -20,6 +20,7 @@ from src.analytics.queries import (
     get_platform_years,
     get_ranked_content_comparison,
     get_sample_comments,
+    get_sample_coverage,
     get_scitech_top_items,
     get_scitech_topic_stats,
     get_side_by_side_category_ranks,
@@ -82,6 +83,37 @@ m4.metric("Platforms Active", f"{len(plat_summary)}")
 tab_yt, tab_fb, tab_ig, tab_all = st.tabs(["YouTube", "Facebook", "Instagram", "All Platforms"])
 
 
+def _render_coverage_guard(platform_name: str | None, scope: str, year: int | None) -> None:
+    """Display transparent sample size, creator coverage, and a warning when sample size is small."""
+    cov = get_sample_coverage(db_path, platform=platform_name, scope=scope, year=year)
+    items = cov["items_count"]
+    creators = cov["unique_creators"]
+    countries = cov["countries_covered"]
+    span = (
+        f"{cov['min_published']} to {cov['max_published']}"
+        if cov["min_published"] and cov["max_published"]
+        else "N/A"
+    )
+    label = platform_name.title() if platform_name else "All Platforms"
+    yr_txt = "All Years" if year is None else str(year)
+
+    if items == 0:
+        return
+    if items < 300 or creators < 15:
+        st.warning(
+            f"**Small Sample Size Warning ({label} · {scope.title()} · {yr_txt}):** "
+            f"Only **{items:,} posts** across **{creators:,} creators** ({countries} countries, `{span}`) "
+            "are currently in the database for this slice. Do not generalize this small snapshot as "
+            "platform-wide population trends without ingesting a larger dataset (e.g. expanded Apify runs, "
+            "Meta Graph API, Bright Data / CrowdTangle exports via `import_social_dataset`)."
+        )
+    else:
+        st.caption(
+            f"Sample Coverage ({label} · {scope.title()} · {yr_txt}): **{items:,} posts/videos** "
+            f"across **{creators:,} creators** ({countries} countries · `{span}`)."
+        )
+
+
 def _render_meta_tab(platform_name: str) -> None:
     """Render Meta-native Viewership, Engagement, Format (Reels vs Posts), Creators, and Sentiment."""
     label = platform_name.title()
@@ -115,6 +147,7 @@ def _render_meta_tab(platform_name: str) -> None:
             f"Available {label} years in DB ({scope_sel.title()}): "
             + ", ".join(str(y) for y in available_years)
         )
+    _render_coverage_guard(platform_name, scope_sel, year_arg)
 
     fmt_df = get_meta_performance_summary(
         db_path, platform=platform_name, scope=scope_sel, group_by="format", year=year_arg
@@ -290,6 +323,7 @@ with tab_yt:
         )
     yt_year_arg: int | None = None if yt_year_sel == "All Years" else int(yt_year_sel)
     yt_year_label = "All Years" if yt_year_arg is None else str(yt_year_arg)
+    _render_coverage_guard("youtube", yt_scope, yt_year_arg)
 
     yt_cat_df = get_trending_vs_most_viewed_summary(
         db_path, scope=yt_scope, group_by="category", platform="youtube"
@@ -686,6 +720,7 @@ with tab_all:
     all_year_arg: int | None = None if all_year_sel == "All Years" else int(all_year_sel)
     all_year_label = "All Years" if all_year_arg is None else str(all_year_arg)
     all_top_n = None if int(all_top_n_input) == 0 else int(all_top_n_input)
+    _render_coverage_guard(None, all_scope, all_year_arg)
 
     plat_scoped_df = get_platform_summary(db_path, scope=all_scope, year=all_year_arg)
     if plat_scoped_df.empty:

@@ -254,38 +254,54 @@ def _search_and_fetch_videos(
     query: str | None = None,
     video_category_id: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Run YouTube search.list ordered by viewCount and hydrate full stats via videos.list."""
-    search_kwargs: dict[str, Any] = {
-        "part": "id",
-        "type": "video",
-        "regionCode": region_code,
-        "order": "viewCount",
-        "maxResults": min(max(max_results, 1), 50),
-    }
-    if published_after:
-        search_kwargs["publishedAfter"] = published_after
-    if published_before:
-        search_kwargs["publishedBefore"] = published_before
-    if query:
-        search_kwargs["q"] = query
-    if video_category_id:
-        search_kwargs["videoCategoryId"] = video_category_id
+    """Run paginated YouTube search.list ordered by viewCount and hydrate full stats via videos.list."""
+    video_ids: list[str] = []
+    seen_ids: set[str] = set()
+    page_token: str | None = None
 
-    s_resp = youtube.search().list(**search_kwargs).execute()
-    video_ids = [
-        it.get("id", {}).get("videoId")
-        for it in s_resp.get("items", [])
-        if it.get("id", {}).get("videoId")
-    ]
+    while len(video_ids) < max_results:
+        batch_size = min(max(max_results - len(video_ids), 1), 50)
+        search_kwargs: dict[str, Any] = {
+            "part": "id",
+            "type": "video",
+            "regionCode": region_code,
+            "order": "viewCount",
+            "maxResults": batch_size,
+        }
+        if published_after:
+            search_kwargs["publishedAfter"] = published_after
+        if published_before:
+            search_kwargs["publishedBefore"] = published_before
+        if query:
+            search_kwargs["q"] = query
+        if video_category_id:
+            search_kwargs["videoCategoryId"] = video_category_id
+        if page_token:
+            search_kwargs["pageToken"] = page_token
+
+        s_resp = youtube.search().list(**search_kwargs).execute()
+        for it in s_resp.get("items", []):
+            vid = it.get("id", {}).get("videoId")
+            if vid and vid not in seen_ids:
+                seen_ids.add(vid)
+                video_ids.append(vid)
+        page_token = s_resp.get("nextPageToken")
+        if not page_token:
+            break
+
     if not video_ids:
         return []
 
-    v_resp = (
-        youtube.videos()
-        .list(part="snippet,contentDetails,statistics,status", id=",".join(video_ids))
-        .execute()
-    )
-    return v_resp.get("items", [])
+    hydrated: list[dict[str, Any]] = []
+    for start in range(0, len(video_ids), 50):
+        chunk = video_ids[start : start + 50]
+        v_resp = (
+            youtube.videos()
+            .list(part="snippet,contentDetails,statistics,status", id=",".join(chunk))
+            .execute()
+        )
+        hydrated.extend(v_resp.get("items", []))
+    return hydrated
 
 
 def collect_youtube_history(
