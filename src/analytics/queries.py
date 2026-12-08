@@ -883,5 +883,131 @@ def get_scitech_top_items(
         return con.execute(sql, params + [limit]).df()
 
 
+def get_meta_performance_summary(
+    db_path: Path,
+    platform: str,
+    scope: str = "world",
+    group_by: str = "format",
+    continent: str | None = None,
+) -> pd.DataFrame:
+    """Analyze Meta (Facebook/Instagram) by Views, Likes, Comments, Shares, and Format."""
+    where_sql, params = _build_scope_where(scope=scope, platform=platform, continent=continent)
+    geo_col = (
+        "continent AS region"
+        if scope == "continent"
+        else ("'India' AS region" if scope == "india" else "'World' AS region")
+    )
+    geo_group = ["continent"] if scope == "continent" else []
+
+    format_case = (
+        "CASE content_format "
+        "WHEN 'short_video' THEN 'Reels / Short Video' "
+        "WHEN 'long_video' THEN 'Long Video' "
+        "ELSE 'Image / Carousel Post' END"
+    )
+
+    if group_by == "category":
+        select_dims = ["unified_category"]
+        group_dims = ["unified_category"]
+    elif group_by == "category_format":
+        select_dims = ["unified_category", f"{format_case} AS format_label"]
+        group_dims = ["unified_category", "content_format"]
+    else:
+        select_dims = [f"{format_case} AS format_label"]
+        group_dims = ["content_format"]
+
+    select_sql = ", ".join(select_dims)
+    group_sql = ", ".join(geo_group + group_dims)
+    part_clause = "OVER (PARTITION BY region)" if scope == "continent" else "OVER ()"
+    rank_part = "PARTITION BY region " if scope == "continent" else ""
+
+    sql = f"""
+    WITH base AS (
+        SELECT
+            {geo_col},
+            {select_sql},
+            COUNT(*) AS items_count,
+            COUNT(*) FILTER (WHERE views > 0) AS video_items_with_views,
+            SUM(views) AS total_views,
+            ROUND(COALESCE(AVG(views) FILTER (WHERE views > 0), 0), 0) AS avg_views_per_video,
+            SUM(likes) AS total_likes,
+            ROUND(AVG(likes), 0) AS avg_likes_per_item,
+            SUM(comments_count) AS total_comments,
+            ROUND(AVG(comments_count), 0) AS avg_comments_per_item,
+            SUM(shares) AS total_shares,
+            ROUND(AVG(shares), 0) AS avg_shares_per_item,
+            SUM(likes + comments_count + shares) AS total_engagement,
+            ROUND(AVG(likes + comments_count + shares), 0) AS avg_engagement_per_item,
+            ROUND(
+                SUM(CASE WHEN views > 0 THEN likes + comments_count + shares ELSE 0 END) * 100.0
+                / NULLIF(SUM(views), 0),
+                3
+            ) AS engagement_rate_on_views_pct
+        FROM vw_content_enriched
+        {where_sql}
+        GROUP BY {group_sql}
+    )
+    SELECT
+        *,
+        ROUND(total_views * 100.0 / NULLIF(SUM(total_views) {part_clause}, 0), 2) AS view_share_pct,
+        ROUND(total_engagement * 100.0 / NULLIF(SUM(total_engagement) {part_clause}, 0), 2)
+            AS engagement_share_pct,
+        DENSE_RANK() OVER ({rank_part}ORDER BY total_views DESC) AS rank_by_views,
+        DENSE_RANK() OVER ({rank_part}ORDER BY total_engagement DESC) AS rank_by_engagement
+    FROM base
+    ORDER BY region, total_engagement DESC, total_views DESC;
+    """
+    with get_connection(db_path, read_only=True) as con:
+        return con.execute(sql, params).df()
+
+
+def get_meta_top_items(
+    db_path: Path,
+    platform: str,
+    scope: str = "world",
+    sort_by: str = "engagement",
+    continent: str | None = None,
+    limit: int = 50,
+) -> pd.DataFrame:
+    """Return top Facebook or Instagram items sorted by views, likes, comments, shares, or engagement."""
+    where_sql, params = _build_scope_where(scope=scope, platform=platform, continent=continent)
+    sort_map = {
+        "views": "views DESC, (likes + comments_count + shares) DESC",
+        "likes": "likes DESC, views DESC",
+        "comments": "comments_count DESC, likes DESC",
+        "shares": "shares DESC, likes DESC",
+        "engagement": "(likes + comments_count + shares) DESC, views DESC",
+    }
+    order_clause = sort_map.get(sort_by, sort_map["engagement"])
+    sql = f"""
+    SELECT
+        continent,
+        country_code,
+        country_name,
+        unified_category,
+        CASE content_format
+            WHEN 'short_video' THEN 'Reels / Short Video'
+            WHEN 'long_video' THEN 'Long Video'
+            ELSE 'Image / Carousel Post'
+        END AS format_label,
+        creator_name,
+        title,
+        views,
+        likes,
+        comments_count,
+        shares,
+        (likes + comments_count + shares) AS total_engagement,
+        engagement_rate_pct,
+        published_at
+    FROM vw_content_enriched
+    {where_sql}
+    ORDER BY {order_clause}
+    LIMIT ?;
+    """
+    with get_connection(db_path, read_only=True) as con:
+        return con.execute(sql, params + [limit]).df()
+
+
+
 
 

@@ -18,6 +18,8 @@ from src.analytics.queries import (
     get_country_category_stats,
     get_historical_yearly_stats,
     get_india_language_stats,
+    get_meta_performance_summary,
+    get_meta_top_items,
     get_platform_summary,
     get_ranked_content_comparison,
     get_scitech_topic_stats,
@@ -462,3 +464,8 @@ def test_historical_creators_and_scitech_topics(tmp_path: Path):
 
     sci_df = get_scitech_topic_stats(db_path, scope="india")
     assert sci_df.iloc[0]["topic_label"] == "AI & Machine Learning"
+
+    meta_fmt = get_meta_performance_summary(db_path, platform="instagram", scope="india", group_by="format")
+    assert meta_fmt.iloc[0]["format_label"] == "Reels / Short Video"
+    meta_top = get_meta_top_items(db_path, platform="instagram", scope="india", sort_by="engagement")
+    assert meta_top.iloc[0]["creator_name"] == "physicswallah"

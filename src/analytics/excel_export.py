@@ -15,6 +15,8 @@ from src.analytics.queries import (
     get_country_category_stats,
     get_historical_yearly_stats,
     get_india_language_stats,
+    get_meta_performance_summary,
+    get_meta_top_items,
     get_platform_summary,
     get_ranked_content_comparison,
     get_sample_comments,
@@ -102,6 +104,16 @@ def export_excel_report(
         "Top_Creators": get_top_creators(db_path, scope="world", platform=platform, limit=100),
         "Top_Content": get_top_content(db_path, platform=platform, limit=250),
     }
+    if platform in {"facebook", "instagram"}:
+        sheets = {
+            "Meta_Format_Summary": get_meta_performance_summary(db_path, platform=platform, scope="world", group_by="format"),
+            "Meta_Category_Engagement": get_meta_performance_summary(db_path, platform=platform, scope="world", group_by="category"),
+            "Meta_Category_x_Format": get_meta_performance_summary(db_path, platform=platform, scope="world", group_by="category_format"),
+            "Meta_India_Category_x_Fmt": get_meta_performance_summary(db_path, platform=platform, scope="india", group_by="category_format"),
+            "Meta_Top_By_Engagement": get_meta_top_items(db_path, platform=platform, scope="world", sort_by="engagement", limit=150),
+            "Meta_Top_By_Views": get_meta_top_items(db_path, platform=platform, scope="world", sort_by="views", limit=150),
+            **sheets,
+        }
     return _write_workbook(sheets, output_path)
 
 
@@ -138,4 +150,14 @@ def export_india_excel_report(
             db_path, platform=platform, country_code="IN", limit=100
         ),
     }
+    if platform in {"facebook", "instagram"}:
+        sheets = {
+            "Meta_Format_Summary": get_meta_performance_summary(db_path, platform=platform, scope="world", group_by="format"),
+            "Meta_Category_Engagement": get_meta_performance_summary(db_path, platform=platform, scope="world", group_by="category"),
+            "Meta_Category_x_Format": get_meta_performance_summary(db_path, platform=platform, scope="world", group_by="category_format"),
+            "Meta_India_Category_x_Fmt": get_meta_performance_summary(db_path, platform=platform, scope="india", group_by="category_format"),
+            "Meta_Top_By_Engagement": get_meta_top_items(db_path, platform=platform, scope="world", sort_by="engagement", limit=150),
+            "Meta_Top_By_Views": get_meta_top_items(db_path, platform=platform, scope="world", sort_by="views", limit=150),
+            **sheets,
+        }
     return _write_workbook(sheets, output_path)

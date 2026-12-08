@@ -15,6 +15,8 @@ from src.analytics.queries import (
     get_country_category_stats,
     get_historical_yearly_stats,
     get_india_language_stats,
+    get_meta_performance_summary,
+    get_meta_top_items,
     get_platform_summary,
     get_ranked_content_comparison,
     get_sample_comments,
@@ -115,84 +117,140 @@ tab_india, tab_hist, tab_creators, tab_scitech, tab_fb, tab_ig, tab_mv_trend, ta
 
 
 def _render_platform_tab(platform_name: str) -> None:
-    """Render dedicated analytics and charts for a single social platform."""
+    """Render Meta-native Viewership, Engagement, and Format (Reels vs Posts) analytics."""
     label = platform_name.title()
-    st.subheader(f"{label} Dedicated Statistics (India, Continents & World)")
-    w_df = get_world_category_stats(db_path, platform=platform_name)
-    if w_df.empty:
-        st.info(
-            f"No {label} records loaded yet. Run `python -m src.pipeline collect-apify --platform {platform_name}` "
-            f"(with `APIFY_API_TOKEN` in `.env`) or import a CSV."
-        )
-        return
-
-    p_views = int(w_df["total_views"].sum())
-    p_items = int(w_df["content_items"].sum())
-    p_likes = int(w_df["total_likes"].sum())
-    p_cm = int(w_df["total_comments"].sum())
-
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric(f"{label} Tracked Views", f"{p_views:,}")
-    k2.metric(f"{label} Posts / Reels", f"{p_items:,}")
-    k3.metric(f"{label} Likes / Reactions", f"{p_likes:,}")
-    k4.metric(f"{label} Comments Count", f"{p_cm:,}")
+    st.subheader(f"{label} Viewership, Format & Engagement Analytics")
+    st.caption(
+        f"Evaluated on {label} engagement & viewership criteria: Views (Reels/Videos), Likes, Comments, "
+        "Shares, and Format comparison (Reels vs. Long Video vs. Image/Carousel Posts)."
+    )
 
     scope_sel = st.radio(
         f"{label} Geography Scope",
-        ["india", "continent", "world"],
+        ["world", "india", "continent"],
         horizontal=True,
         key=f"{platform_name}_scope",
     )
-    dim_sel = st.radio(
-        f"{label} Dimension",
-        ["category", "content_type", "both"],
+
+    fmt_df = get_meta_performance_summary(db_path, platform=platform_name, scope=scope_sel, group_by="format")
+    cat_df = get_meta_performance_summary(db_path, platform=platform_name, scope=scope_sel, group_by="category")
+    cat_fmt_df = get_meta_performance_summary(
+        db_path, platform=platform_name, scope=scope_sel, group_by="category_format"
+    )
+
+    if fmt_df.empty:
+        st.info(
+            f"No {label} records found for `{scope_sel}`. Run `python -m src.pipeline collect-apify "
+            f"--platform {platform_name}` or switch geography scope."
+        )
+        return
+
+    p_views = int(fmt_df["total_views"].sum())
+    p_likes = int(fmt_df["total_likes"].sum())
+    p_cm = int(fmt_df["total_comments"].sum())
+    p_shares = int(fmt_df["total_shares"].sum())
+    p_items = int(fmt_df["items_count"].sum())
+    reels_rows = fmt_df[fmt_df["format_label"] == "Reels / Short Video"]
+    reels_view_pct = float(reels_rows["view_share_pct"].sum()) if not reels_rows.empty else 0.0
+
+    k1, k2, k3, k4, k5 = st.columns(5)
+    k1.metric(f"{label} Video/Reel Views", f"{p_views:,}")
+    k2.metric(f"{label} Total Likes", f"{p_likes:,}")
+    k3.metric(f"{label} Total Comments", f"{p_cm:,}")
+    if platform_name == "facebook":
+        k4.metric("Total Shares", f"{p_shares:,}")
+    else:
+        k4.metric("Reels Share of Views", f"{reels_view_pct:.1f}%")
+    k5.metric("Posts & Reels", f"{p_items:,}")
+
+    st.markdown(f"### 1. Format Winner: Reels vs. Video vs. Image/Carousel Posts ({scope_sel.title()})")
+    f_ch1, f_ch2 = st.columns(2)
+    with f_ch1:
+        fig_fmt_eng = px.bar(
+            fmt_df,
+            x="format_label",
+            y=["avg_likes_per_item", "avg_comments_per_item", "avg_shares_per_item"],
+            barmode="group",
+            title=f"{label}: Avg Likes, Comments & Shares per Item by Format",
+        )
+        st.plotly_chart(fig_fmt_eng, use_container_width=True)
+    with f_ch2:
+        fig_fmt_views = px.bar(
+            fmt_df,
+            x="format_label",
+            y="total_views",
+            color="region" if scope_sel == "continent" else "engagement_rate_on_views_pct",
+            barmode="group",
+            hover_data=["avg_views_per_video", "items_count"],
+            title=f"{label}: Video/Reel Views & Engagement Rate by Format",
+        )
+        st.plotly_chart(fig_fmt_views, use_container_width=True)
+    st.dataframe(fmt_df, use_container_width=True)
+
+    st.markdown(f"### 2. Category Performance: Views & Total Engagement ({scope_sel.title()})")
+    c_ch1, c_ch2 = st.columns(2)
+    with c_ch1:
+        fig_cat_views = px.bar(
+            cat_df,
+            x="unified_category",
+            y="total_views",
+            color="region" if scope_sel == "continent" else "engagement_rate_on_views_pct",
+            barmode="group",
+            hover_data=["avg_views_per_video", "total_likes", "total_comments"],
+            title=f"{label}: Which Category Gets More Views?",
+        )
+        st.plotly_chart(fig_cat_views, use_container_width=True)
+    with c_ch2:
+        fig_cat_fmt = px.bar(
+            cat_fmt_df,
+            x="unified_category",
+            y="total_engagement",
+            color="format_label",
+            barmode="group",
+            hover_data=["total_views", "avg_likes_per_item", "avg_comments_per_item"],
+            title=f"{label}: Category Engagement (Likes+Comments+Shares) by Format",
+        )
+        st.plotly_chart(fig_cat_fmt, use_container_width=True)
+
+    meta_dim_view = st.radio(
+        f"{label} Summary Table",
+        ["category_format", "category"],
+        format_func=lambda x: "Category x Format (Reels vs. Posts)" if x == "category_format" else "Category Totals",
         horizontal=True,
-        key=f"{platform_name}_dim",
+        key=f"{platform_name}_meta_dim",
     )
+    st.dataframe(cat_fmt_df if meta_dim_view == "category_format" else cat_df, use_container_width=True)
 
-    plat_comp = get_trending_vs_most_viewed_summary(
-        db_path, scope=scope_sel, group_by=dim_sel, platform=platform_name
+    st.markdown(f"### 3. Top {label} Creators & Best Performing Posts/Reels")
+    sort_opts = ["engagement", "views", "likes", "comments"] + (["shares"] if platform_name == "facebook" else [])
+    meta_sort = st.radio(
+        f"Rank Top {label} Items By",
+        sort_opts,
+        horizontal=True,
+        key=f"{platform_name}_sort",
     )
-    plat_types = get_trending_vs_most_viewed_summary(
-        db_path, scope=scope_sel, group_by="content_type", platform=platform_name
-    )
+    top_meta_df = get_meta_top_items(db_path, platform=platform_name, scope=scope_sel, sort_by=meta_sort, limit=50)
+    st.dataframe(top_meta_df, use_container_width=True)
 
-    if not plat_comp.empty:
-        ch1, ch2 = st.columns(2)
-        with ch1:
-            x_col = "unified_category" if "unified_category" in plat_comp.columns else "content_format"
-            fig_p_bar = px.bar(
-                plat_comp,
-                x=x_col,
-                y="total_views",
-                color="region" if scope_sel == "continent" else "engagement_rate_pct",
-                barmode="group",
-                title=f"{label}: Views by {dim_sel.replace('_', ' ').title()} ({scope_sel.title()})",
-            )
-            st.plotly_chart(fig_p_bar, use_container_width=True)
-        with ch2:
-            if not plat_types.empty:
-                fig_p_pie = px.pie(
-                    plat_types,
-                    names="content_format",
-                    values="content_items",
-                    title=f"{label}: Content Format Mix ({scope_sel.title()})",
-                )
-                st.plotly_chart(fig_p_pie, use_container_width=True)
+    cr_meta_df = get_top_creators(db_path, scope=scope_sel, platform=platform_name, limit=25)
+    if not cr_meta_df.empty:
+        fig_cr_meta = px.bar(
+            cr_meta_df.head(15),
+            x="creator_name",
+            y="total_likes" if meta_sort == "likes" else "total_views",
+            color="unified_category",
+            hover_data=["total_views", "total_likes", "total_comments", "content_items"],
+            title=f"{label}: Top Creators ({scope_sel.title()})",
+        )
+        st.plotly_chart(fig_cr_meta, use_container_width=True)
+        st.dataframe(cr_meta_df, use_container_width=True)
 
-    st.markdown(f"**{label} Side-by-Side Category Rank (Most Watched vs. Trending)**")
-    sbs_df = get_side_by_side_category_ranks(db_path, scope=scope_sel, platform=platform_name)
-    st.dataframe(sbs_df, use_container_width=True)
-
-    st.markdown(f"**{label} Full Metrics ({dim_sel})**")
-    st.dataframe(plat_comp, use_container_width=True)
-
+    st.markdown(f"### 4. {label} Comments Sentiment")
     cm_country = get_comments_summary(db_path, group_by="country", platform=platform_name)
     cm_cat = get_comments_summary(db_path, group_by="category", platform=platform_name)
 
     c1, c2 = st.columns(2)
     with c1:
-        st.markdown(f"**{label} Comments Sentiment (by Country)**")
         if not cm_country.empty:
             fig_cm_c = px.bar(
                 cm_country,
@@ -204,7 +262,6 @@ def _render_platform_tab(platform_name: str) -> None:
             st.plotly_chart(fig_cm_c, use_container_width=True)
         st.dataframe(cm_country, use_container_width=True)
     with c2:
-        st.markdown(f"**{label} Comments Sentiment (by Category)**")
         if not cm_cat.empty:
             fig_cm_cat = px.bar(
                 cm_cat,
@@ -215,14 +272,6 @@ def _render_platform_tab(platform_name: str) -> None:
             )
             st.plotly_chart(fig_cm_cat, use_container_width=True)
         st.dataframe(cm_cat, use_container_width=True)
-
-    st.markdown(f"**Top {label} Content Items**")
-    st.dataframe(
-        get_ranked_content_comparison(
-            db_path, scope=scope_sel, sort_by="most_viewed", platform=platform_name, limit=50
-        ),
-        use_container_width=True,
-    )
 
 
 with tab_india:
