@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import plotly.express as px
 import streamlit as st
 
@@ -32,7 +34,15 @@ st.set_page_config(page_title="Global & India Content Analytics", layout="wide")
 
 settings = Settings()
 db_path = settings.duckdb_path
-init_db(db_path)
+
+
+@st.cache_resource
+def _ensure_db_initialized(path_str: str) -> bool:
+    init_db(Path(path_str))
+    return True
+
+
+_ensure_db_initialized(str(db_path))
 
 st.title("India, Continents & World Content Consumption Analytics")
 st.caption("Most Viewed vs. Trending Content Types, Categories, Age Groups & Multilingual Comments")

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 import duckdb
 
@@ -143,10 +145,27 @@ LEFT JOIN fact_content ct ON cm.content_pk = ct.content_pk;
 """
 
 
-def get_connection(db_path: Path) -> duckdb.DuckDBPyConnection:
-    """Open a DuckDB connection, creating parent directories if needed."""
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    return duckdb.connect(str(db_path))
+@contextmanager
+def get_connection(db_path: Path, read_only: bool = False) -> Iterator[duckdb.DuckDBPyConnection]:
+    """Open a DuckDB connection with retry and guaranteed close on exit."""
+    if not read_only:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+    last_err: Exception | None = None
+    con: duckdb.DuckDBPyConnection | None = None
+    for _ in range(20):
+        try:
+            con = duckdb.connect(str(db_path), read_only=read_only)
+            break
+        except duckdb.IOException as exc:
+            last_err = exc
+            time.sleep(0.1)
+    if con is None:
+        assert last_err is not None
+        raise last_err
+    try:
+        yield con
+    finally:
+        con.close()
 
 
 def init_db(db_path: Path, countries: list[dict[str, Any]] | None = None) -> None:

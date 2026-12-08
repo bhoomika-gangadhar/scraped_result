@@ -51,7 +51,7 @@ def get_world_category_stats(db_path: Path, platform: str | None = None) -> pd.D
     CROSS JOIN totals t
     ORDER BY b.total_views DESC;
     """
-    with get_connection(db_path) as con:
+    with get_connection(db_path, read_only=True) as con:
         return con.execute(sql, params).df()
 
 
@@ -100,7 +100,7 @@ def get_continent_category_stats(db_path: Path, platform: str | None = None) -> 
     JOIN world_cat wc ON cc.unified_category = wc.unified_category
     ORDER BY cc.continent, cc.total_views DESC;
     """
-    with get_connection(db_path) as con:
+    with get_connection(db_path, read_only=True) as con:
         return con.execute(sql, params * 2).df()
 
 
@@ -172,7 +172,7 @@ def get_country_category_stats(
     JOIN world_cat wc ON cc.unified_category = wc.unified_category
     ORDER BY cc.continent, cc.country_name, cc.total_views DESC;
     """
-    with get_connection(db_path) as con:
+    with get_connection(db_path, read_only=True) as con:
         return con.execute(sql, plat_params + filter_params).df()
 
 
@@ -193,7 +193,7 @@ def get_platform_summary(db_path: Path) -> pd.DataFrame:
     GROUP BY platform
     ORDER BY total_views DESC;
     """
-    with get_connection(db_path) as con:
+    with get_connection(db_path, read_only=True) as con:
         return con.execute(sql).df()
 
 
@@ -248,7 +248,7 @@ def get_comments_summary(
     GROUP BY {group_cols}
     ORDER BY analyzed_comments DESC;
     """
-    with get_connection(db_path) as con:
+    with get_connection(db_path, read_only=True) as con:
         return con.execute(sql, params).df()
 
 
@@ -279,7 +279,7 @@ def get_top_content(db_path: Path, platform: str | None = None, limit: int = 100
     ORDER BY views DESC
     LIMIT ?;
     """
-    with get_connection(db_path) as con:
+    with get_connection(db_path, read_only=True) as con:
         return con.execute(sql, params + [limit]).df()
 
 
@@ -396,7 +396,7 @@ def get_trending_vs_most_viewed_summary(
     FROM ranked
     ORDER BY region, most_viewed_rank ASC, trending_rank_order ASC;
     """
-    with get_connection(db_path) as con:
+    with get_connection(db_path, read_only=True) as con:
         return con.execute(sql, params).df()
 
 
@@ -441,7 +441,7 @@ def get_ranked_content_comparison(
     ORDER BY {order_clause}
     LIMIT ?;
     """
-    with get_connection(db_path) as con:
+    with get_connection(db_path, read_only=True) as con:
         return con.execute(sql, params + [limit]).df()
 
 
@@ -473,7 +473,7 @@ def get_india_language_stats(db_path: Path, platform: str | None = None) -> pd.D
     FROM base
     ORDER BY total_views DESC;
     """
-    with get_connection(db_path) as con:
+    with get_connection(db_path, read_only=True) as con:
         return con.execute(sql, params).df()
 
 
@@ -512,7 +512,7 @@ def get_sample_comments(
     ORDER BY comment_likes DESC
     LIMIT ?;
     """
-    with get_connection(db_path) as con:
+    with get_connection(db_path, read_only=True) as con:
         return con.execute(sql, params + [limit]).df()
 
 
@@ -597,7 +597,7 @@ def get_age_group_stats(
     FROM base
     ORDER BY region, total_views DESC;
     """
-    with get_connection(db_path) as con:
+    with get_connection(db_path, read_only=True) as con:
         return con.execute(sql, params).df()
 
 
@@ -721,7 +721,7 @@ def get_top_creators(
     ORDER BY total_views DESC
     LIMIT ?;
     """
-    with get_connection(db_path) as con:
+    with get_connection(db_path, read_only=True) as con:
         return con.execute(sql, params + [limit]).df()
 
 
@@ -784,7 +784,7 @@ def get_historical_yearly_stats(
     FROM base
     ORDER BY published_year ASC, region ASC, total_views DESC;
     """
-    with get_connection(db_path) as con:
+    with get_connection(db_path, read_only=True) as con:
         return con.execute(sql, params).df()
 
 
@@ -839,7 +839,7 @@ def get_scitech_topic_stats(
     FROM base
     ORDER BY {'published_year ASC, ' if by_year else ''}total_views DESC;
     """
-    with get_connection(db_path) as con:
+    with get_connection(db_path, read_only=True) as con:
         return con.execute(sql, params).df()
 
 
@@ -879,7 +879,7 @@ def get_scitech_top_items(
     ORDER BY views DESC
     LIMIT ?;
     """
-    with get_connection(db_path) as con:
+    with get_connection(db_path, read_only=True) as con:
         return con.execute(sql, params + [limit]).df()
 
 
