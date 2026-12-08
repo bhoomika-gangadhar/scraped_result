@@ -15,6 +15,8 @@ def _infer_platform(csv_path: Path, default_platform: str = "instagram") -> str:
     fname_lower = csv_path.name.lower()
     if "facebook" in parts_lower or "fb" in parts_lower or "facebook" in fname_lower or fname_lower.startswith("fb_"):
         return "facebook"
+    if "youtube" in parts_lower or "yt" in parts_lower or "youtube" in fname_lower or fname_lower.startswith("yt_"):
+        return "youtube"
     if "instagram" in parts_lower or "ig" in parts_lower or "instagram" in fname_lower or fname_lower.startswith("ig_"):
         return "instagram"
     return default_platform

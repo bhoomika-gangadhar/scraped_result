@@ -551,9 +551,9 @@ def test_historical_creators_and_scitech_topics(tmp_path: Path):
     from src.collectors.google_trends import ingest_google_trends_dir
 
     gt_res = ingest_google_trends_dir(db_path=db_path)
-    assert gt_res["files_processed"] == 21
-    assert gt_res["timeseries_rows"] > 2000
-    assert gt_res["region_rows"] >= (36 * 8 * 2) + (36 * 8) + (67 * 8)
+    assert gt_res["files_processed"] == 25
+    assert gt_res["timeseries_rows"] > 3000
+    assert gt_res["region_rows"] >= (36 * 8 * 2) + (36 * 8) + (67 * 8) + (36 * 8) + (70 * 8)
     assert gt_res["related_rows"] == 150 + 300
     gt_ts = get_google_trends_timeseries(
         db_path, scope="India", timeframe="5 Years (2021-2026)", platform="instagram"
@@ -581,3 +581,11 @@ def test_historical_creators_and_scitech_topics(tmp_path: Path):
         db_path, search_kind="rising", item_type="queries", scope="Worldwide", platform="facebook"
     )
     assert len(fb_rel_ww) == 50
+    yt_gt_in = get_google_trends_category_summary(
+        db_path, scope="India", timeframe="5 Years (2021-2026)", platform="youtube"
+    )
+    assert not yt_gt_in.empty
+    yt_reg_ww = get_google_trends_regions(
+        db_path, timeframe="5 Years (2021-2026)", scope="Worldwide", platform="youtube"
+    )
+    assert yt_reg_ww["region"].nunique() == 70

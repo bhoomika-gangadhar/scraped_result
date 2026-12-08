@@ -67,7 +67,10 @@ def _ensure_db_initialized(path_str: str) -> bool:
                 cnt_fb = con.execute(
                     "SELECT COUNT(*) FROM google_trends_timeseries WHERE platform = 'facebook'"
                 ).fetchone()[0]
-                if cnt_meta > 0 and cnt_ig > 0 and cnt_fb > 0:
+                cnt_yt = con.execute(
+                    "SELECT COUNT(*) FROM google_trends_timeseries WHERE platform = 'youtube'"
+                ).fetchone()[0]
+                if cnt_meta > 0 and cnt_ig > 0 and cnt_fb > 0 and cnt_yt > 0:
                     return True
         except Exception:
             pass
@@ -336,8 +339,12 @@ def _render_meta_tab(platform_name: str) -> None:
 
 
 def _render_google_trends_platform(gt_platform: str) -> None:
-    """Render Google Trends analytics for either 'instagram' (IG) or 'facebook' (FB)."""
-    label = "Instagram (IG)" if gt_platform == "instagram" else "Facebook (FB)"
+    """Render Google Trends analytics for 'instagram' (IG), 'facebook' (FB), or 'youtube' (YT)."""
+    label = {
+        "instagram": "Instagram (IG)",
+        "facebook": "Facebook (FB)",
+        "youtube": "YouTube (YT)",
+    }.get(gt_platform, gt_platform.title())
     check_df = get_google_trends_timeseries(
         db_path, scope="India", timeframe="5 Years (2021-2026)", platform=gt_platform
     )
@@ -1169,14 +1176,16 @@ with tab_meta_reports:
 
 
 with tab_trends:
-    st.subheader("Google Trends Search Interest (IG & FB)")
+    st.subheader("Google Trends Search Interest (IG, FB & YT)")
     st.info(
         "**Data Basis Notice — Google Trends:** Normalized **Google Search Interest (0–100)** and "
-        "**Regional Share (%)** across categories (`food`, `music`, `technology`, `travel`, `beauty`, "
-        "`fashion`, `comedy`, `fitness`) from CSV exports under `data/google_trends_results/`, organized by platform."
+        "**Regional Share (%)** across platform-specific category searches from CSV exports under "
+        "`data/google_trends_results/` (`IG/`, `FB/`, and `YT/`)."
     )
-    gt_tab_ig, gt_tab_fb = st.tabs(["IG", "FB"])
+    gt_tab_ig, gt_tab_fb, gt_tab_yt = st.tabs(["IG", "FB", "YT"])
     with gt_tab_ig:
         _render_google_trends_platform("instagram")
     with gt_tab_fb:
         _render_google_trends_platform("facebook")
+    with gt_tab_yt:
+        _render_google_trends_platform("youtube")
