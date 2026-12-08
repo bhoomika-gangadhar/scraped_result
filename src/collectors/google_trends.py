@@ -1,4 +1,4 @@
-"""Importer for Google Trends CSV exports (time_series, by_region, rising/top queries & topics)."""
+"""Importer for Google Trends CSV exports (Instagram & Facebook: time_series, by_region, related)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,16 @@ import pandas as pd
 
 from src.config import BASE_DIR
 from src.db import get_connection, init_db
+
+
+def _infer_platform(csv_path: Path, default_platform: str = "instagram") -> str:
+    parts_lower = [p.lower() for p in csv_path.parts]
+    fname_lower = csv_path.name.lower()
+    if "facebook" in parts_lower or "fb" in parts_lower or "facebook" in fname_lower or fname_lower.startswith("fb_"):
+        return "facebook"
+    if "instagram" in parts_lower or "ig" in parts_lower or "instagram" in fname_lower or fname_lower.startswith("ig_"):
+        return "instagram"
+    return default_platform
 
 
 def _infer_scope_and_timeframe(fname: str) -> tuple[str, str]:
@@ -36,8 +46,9 @@ def _to_float(val: object) -> float:
 def ingest_google_trends_dir(
     trends_dir: Path | None = None,
     db_path: Path | None = None,
+    default_platform: str = "instagram",
 ) -> dict[str, int]:
-    """Load all Google Trends CSV files from `data/google_trends_results` into DuckDB."""
+    """Load all Google Trends CSV files under `data/google_trends_results` (recursively) into DuckDB."""
     target_dir = trends_dir or (BASE_DIR / "data" / "google_trends_results")
     if db_path is None:
         raise ValueError("db_path is required")
@@ -46,7 +57,7 @@ def ingest_google_trends_dir(
     if not target_dir.exists():
         return {"files_processed": 0, "timeseries_rows": 0, "region_rows": 0, "related_rows": 0}
 
-    csv_files = sorted(target_dir.glob("*.csv"))
+    csv_files = sorted(target_dir.rglob("*.csv"))
     ts_rows = 0
     reg_rows = 0
     rel_rows = 0
@@ -54,6 +65,7 @@ def ingest_google_trends_dir(
     with get_connection(db_path) as con:
         for csv_path in csv_files:
             fname = csv_path.name
+            platform = _infer_platform(csv_path, default_platform=default_platform)
             scope, timeframe = _infer_scope_and_timeframe(fname)
             df = pd.read_csv(csv_path, encoding="utf-8-sig")
 
@@ -70,14 +82,14 @@ def ingest_google_trends_dir(
                         con.execute(
                             """
                             INSERT INTO google_trends_timeseries (
-                                scope, timeframe, dt, year, category, interest_score, source_file
+                                platform, scope, timeframe, dt, year, category, interest_score, source_file
                             )
-                            VALUES (?, ?, ?, ?, ?, ?, ?)
-                            ON CONFLICT (scope, timeframe, dt, category) DO UPDATE SET
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                            ON CONFLICT (platform, scope, timeframe, dt, category) DO UPDATE SET
                                 interest_score = EXCLUDED.interest_score,
                                 source_file = EXCLUDED.source_file
                             """,
-                            [scope, timeframe, dt_date, yr, cat.strip(), score, fname],
+                            [platform, scope, timeframe, dt_date, yr, cat.strip(), score, fname],
                         )
                         ts_rows += 1
 
@@ -92,14 +104,14 @@ def ingest_google_trends_dir(
                         con.execute(
                             """
                             INSERT INTO google_trends_regions (
-                                scope, timeframe, region, category, share_pct, source_file
+                                platform, scope, timeframe, region, category, share_pct, source_file
                             )
-                            VALUES (?, ?, ?, ?, ?, ?)
-                            ON CONFLICT (scope, timeframe, region, category) DO UPDATE SET
+                            VALUES (?, ?, ?, ?, ?, ?, ?)
+                            ON CONFLICT (platform, scope, timeframe, region, category) DO UPDATE SET
                                 share_pct = EXCLUDED.share_pct,
                                 source_file = EXCLUDED.source_file
                             """,
-                            [scope, timeframe, reg, cat.strip(), share, fname],
+                            [platform, scope, timeframe, reg, cat.strip(), share, fname],
                         )
                         reg_rows += 1
 
@@ -118,16 +130,16 @@ def ingest_google_trends_dir(
                     con.execute(
                         """
                         INSERT INTO google_trends_related (
-                            scope, timeframe, search_kind, item_type, term,
+                            platform, scope, timeframe, search_kind, item_type, term,
                             search_interest, increase_label, source_file
                         )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                        ON CONFLICT (scope, timeframe, search_kind, item_type, term) DO UPDATE SET
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        ON CONFLICT (platform, scope, timeframe, search_kind, item_type, term) DO UPDATE SET
                             search_interest = EXCLUDED.search_interest,
                             increase_label = EXCLUDED.increase_label,
                             source_file = EXCLUDED.source_file
                         """,
-                        [scope, timeframe, search_kind, item_type, term, interest, inc, fname],
+                        [platform, scope, timeframe, search_kind, item_type, term, interest, inc, fname],
                     )
                     rel_rows += 1
 

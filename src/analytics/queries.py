@@ -1307,10 +1307,11 @@ def get_google_trends_timeseries(
     scope: str = "India",
     timeframe: str = "5 Years (2021-2026)",
     year: int | None = None,
+    platform: str = "instagram",
 ) -> pd.DataFrame:
-    """Return Google Trends search interest time series across categories."""
-    filters = ["scope = ?", "timeframe = ?"]
-    params: list[Any] = [scope, timeframe]
+    """Return Google Trends search interest time series across categories for a platform."""
+    filters = ["platform = ?", "scope = ?", "timeframe = ?"]
+    params: list[Any] = [platform.lower(), scope, timeframe]
     if year is not None:
         filters.append("year = ?")
         params.append(int(year))
@@ -1330,10 +1331,11 @@ def get_google_trends_category_summary(
     scope: str = "India",
     timeframe: str = "5 Years (2021-2026)",
     year: int | None = None,
+    platform: str = "instagram",
 ) -> pd.DataFrame:
-    """Return average and peak Google Trends interest per category."""
-    filters = ["scope = ?", "timeframe = ?"]
-    params: list[Any] = [scope, timeframe]
+    """Return average and peak Google Trends interest per category for a platform."""
+    filters = ["platform = ?", "scope = ?", "timeframe = ?"]
+    params: list[Any] = [platform.lower(), scope, timeframe]
     if year is not None:
         filters.append("year = ?")
         params.append(int(year))
@@ -1358,16 +1360,17 @@ def get_google_trends_regions(
     db_path: Path,
     timeframe: str = "5 Years (2021-2026)",
     scope: str = "India",
+    platform: str = "instagram",
 ) -> pd.DataFrame:
-    """Return Google Trends state/region category share (%) table."""
+    """Return Google Trends state/region category share (%) table for a platform."""
     sql = """
     SELECT region, category, share_pct, source_file
     FROM google_trends_regions
-    WHERE scope = ? AND timeframe = ?
+    WHERE platform = ? AND scope = ? AND timeframe = ?
     ORDER BY region, share_pct DESC;
     """
     with get_connection(db_path, read_only=True) as con:
-        return con.execute(sql, [scope, timeframe]).df()
+        return con.execute(sql, [platform.lower(), scope, timeframe]).df()
 
 
 def get_google_trends_related(
@@ -1375,16 +1378,34 @@ def get_google_trends_related(
     search_kind: str = "rising",
     item_type: str = "queries",
     scope: str = "India",
+    platform: str = "instagram",
 ) -> pd.DataFrame:
-    """Return Google Trends rising/top related queries or topics."""
+    """Return Google Trends rising/top related queries or topics for a platform."""
     sql = """
     SELECT term, search_interest, increase_label, timeframe, source_file
     FROM google_trends_related
-    WHERE scope = ? AND search_kind = ? AND item_type = ?
+    WHERE platform = ? AND scope = ? AND search_kind = ? AND item_type = ?
     ORDER BY search_interest DESC, term ASC;
     """
     with get_connection(db_path, read_only=True) as con:
-        return con.execute(sql, [scope, search_kind, item_type]).df()
+        return con.execute(sql, [platform.lower(), scope, search_kind, item_type]).df()
+
+
+def get_google_trends_timeframes(
+    db_path: Path,
+    scope: str = "India",
+    platform: str = "instagram",
+) -> list[str]:
+    """Return sorted distinct Google Trends timeframes available for a platform and scope."""
+    sql = """
+    SELECT DISTINCT timeframe
+    FROM google_trends_timeseries
+    WHERE platform = ? AND scope = ?
+    ORDER BY timeframe ASC;
+    """
+    with get_connection(db_path, read_only=True) as con:
+        df = con.execute(sql, [platform.lower(), scope]).df()
+    return [str(x) for x in df["timeframe"].tolist()] if not df.empty else ["5 Years (2021-2026)"]
 
 
 

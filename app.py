@@ -15,6 +15,7 @@ from src.analytics.queries import (
     get_google_trends_category_summary,
     get_google_trends_regions,
     get_google_trends_related,
+    get_google_trends_timeframes,
     get_google_trends_timeseries,
     get_historical_yearly_stats,
     get_india_language_stats,
@@ -60,8 +61,13 @@ def _ensure_db_initialized(path_str: str) -> bool:
         try:
             with get_connection(p, read_only=True) as con:
                 cnt_meta = con.execute("SELECT COUNT(*) FROM official_meta_wvcr").fetchone()[0]
-                cnt_gt = con.execute("SELECT COUNT(*) FROM google_trends_timeseries").fetchone()[0]
-                if cnt_meta > 0 and cnt_gt > 0:
+                cnt_ig = con.execute(
+                    "SELECT COUNT(*) FROM google_trends_timeseries WHERE platform = 'instagram'"
+                ).fetchone()[0]
+                cnt_fb = con.execute(
+                    "SELECT COUNT(*) FROM google_trends_timeseries WHERE platform = 'facebook'"
+                ).fetchone()[0]
+                if cnt_meta > 0 and cnt_ig > 0 and cnt_fb > 0:
                     return True
         except Exception:
             pass
@@ -339,6 +345,161 @@ def _render_meta_tab(platform_name: str) -> None:
         "For official quarterly Meta macro reports (Widely Viewed Content Report 2022 Q1–2026 Q2, "
         "Meta/IPSOS India & quarterly earnings), open the **Meta Official Reports (Quarterly)** tab."
     )
+
+
+def _render_google_trends_platform(gt_platform: str) -> None:
+    """Render Google Trends analytics for either 'instagram' (IG) or 'facebook' (FB)."""
+    label = "Instagram (IG)" if gt_platform == "instagram" else "Facebook (FB)"
+    check_df = get_google_trends_timeseries(
+        db_path, scope="India", timeframe="5 Years (2021-2026)", platform=gt_platform
+    )
+    if check_df.empty:
+        check_df = get_google_trends_timeseries(
+            db_path, scope="India", timeframe="1 Year (2025-2026)", platform=gt_platform
+        )
+    if check_df.empty:
+        check_df = get_google_trends_timeseries(
+            db_path, scope="Worldwide", timeframe="5 Years (2021-2026)", platform=gt_platform
+        )
+    if check_df.empty:
+        st.info(
+            f"No **{label}** Google Trends CSV files loaded yet. Place your CSV exports under "
+            f"`data/google_trends_results/{gt_platform}/` (e.g. `time_series_*.csv`, `by_region_*.csv`, "
+            "`searched_with_*.csv`) and click below or run `python -m src.pipeline load-google-trends`."
+        )
+        if st.button(f"Scan & Import {label} Google Trends Files", key=f"btn_gt_import_{gt_platform}"):
+            res = ingest_google_trends_dir(db_path=db_path)
+            st.success(f"Imported Google Trends files: {res}")
+            st.rerun()
+        return
+
+    gt1, gt2, gt3 = st.columns(3)
+    with gt1:
+        gt_scope = st.radio(
+            f"{label} Scope",
+            ["India", "Worldwide"],
+            horizontal=True,
+            key=f"{gt_platform}_gt_scope",
+        )
+    tf_opts = get_google_trends_timeframes(db_path, scope=gt_scope, platform=gt_platform)
+    with gt2:
+        gt_tf = st.selectbox(f"{label} Timeframe", tf_opts, index=0, key=f"{gt_platform}_gt_tf")
+    yr_opts_gt: list[str | int] = (
+        ["All Years", 2026, 2025]
+        if gt_tf.startswith("1 Year")
+        else ["All Years", 2026, 2025, 2024, 2023, 2022, 2021]
+    )
+    with gt3:
+        gt_year_sel = st.selectbox(
+            f"{label} Filter Year",
+            yr_opts_gt,
+            index=0,
+            key=f"{gt_platform}_gt_year",
+        )
+    gt_yr_arg = None if gt_year_sel == "All Years" else int(gt_year_sel)
+
+    ts_df = get_google_trends_timeseries(
+        db_path, scope=gt_scope, timeframe=gt_tf, year=gt_yr_arg, platform=gt_platform
+    )
+    cat_sum_df = get_google_trends_category_summary(
+        db_path, scope=gt_scope, timeframe=gt_tf, year=gt_yr_arg, platform=gt_platform
+    )
+
+    if ts_df.empty:
+        st.info(f"No {label} Google Trends records match `{gt_scope}` · `{gt_tf}` · `{gt_year_sel}`.")
+        return
+
+    top_c1 = str(cat_sum_df.iloc[0]["category"]) if not cat_sum_df.empty else "N/A"
+    top_avg1 = float(cat_sum_df.iloc[0]["avg_search_interest"]) if not cat_sum_df.empty else 0.0
+    top_c2 = str(cat_sum_df.iloc[1]["category"]) if len(cat_sum_df) > 1 else "N/A"
+    top_avg2 = float(cat_sum_df.iloc[1]["avg_search_interest"]) if len(cat_sum_df) > 1 else 0.0
+    peak_row = cat_sum_df.sort_values("peak_search_interest", ascending=False).iloc[0]
+
+    gk1, gk2, gk3, gk4 = st.columns(4)
+    gk1.metric("#1 Searched Category", top_c1, delta=f"Avg index {top_avg1:.1f}/100")
+    gk2.metric("#2 Searched Category", top_c2, delta=f"Avg index {top_avg2:.1f}/100")
+    gk3.metric("Highest Single Peak", str(peak_row["category"]), delta=f"Peak {peak_row['peak_search_interest']:.0f}")
+    gk4.metric("Periods Analyzed", f"{int(cat_sum_df['periods_count'].max()):,}")
+
+    st.markdown(f"### 1. {label} Category Search Interest Over Time ({gt_scope} · {gt_tf})")
+    gtc1, gtc2 = st.columns([2, 1])
+    with gtc1:
+        fig_gt_line = px.line(
+            ts_df,
+            x="dt",
+            y="interest_score",
+            color="category",
+            title=f"{label} Google Trends Over Time ({gt_scope} · {gt_tf})",
+        )
+        st.plotly_chart(fig_gt_line, use_container_width=True)
+    with gtc2:
+        fig_gt_bar = px.bar(
+            cat_sum_df,
+            x="category",
+            y="avg_search_interest",
+            color="peak_search_interest",
+            title=f"{label} Category Avg & Peak Interest ({gt_scope} · {gt_year_sel})",
+        )
+        st.plotly_chart(fig_gt_bar, use_container_width=True)
+    st.dataframe(cat_sum_df, use_container_width=True)
+
+    reg_df = get_google_trends_regions(db_path, timeframe=gt_tf, scope=gt_scope, platform=gt_platform)
+    if not reg_df.empty:
+        geo_unit = "Indian States/UTs" if gt_scope == "India" else "Countries"
+        st.divider()
+        st.markdown(
+            f"### 2. {label} {gt_scope} Regional Share Breakdown ({gt_tf} · {reg_df['region'].nunique()} {geo_unit})"
+        )
+        reg_pivot = reg_df.pivot(index="region", columns="category", values="share_pct").fillna(0)
+        fig_reg_heat = px.imshow(
+            reg_pivot,
+            text_auto=True,
+            aspect="auto",
+            height=900 if len(reg_pivot) > 30 else 650,
+            title=f"{label} {gt_scope} Search Share (%) by Category ({gt_tf})",
+        )
+        st.plotly_chart(fig_reg_heat, use_container_width=True)
+        st.dataframe(reg_pivot.reset_index(), use_container_width=True)
+
+    rel_check_r = get_google_trends_related(
+        db_path, search_kind="rising", item_type="queries", scope=gt_scope, platform=gt_platform
+    )
+    rel_check_t = get_google_trends_related(
+        db_path, search_kind="top", item_type="queries", scope=gt_scope, platform=gt_platform
+    )
+    if not rel_check_r.empty or not rel_check_t.empty:
+        st.divider()
+        st.markdown(f"### 3. {label} {gt_scope} Related Rising & Top Searches")
+        rk1, rk2 = st.columns(2)
+        with rk1:
+            gt_kind = st.radio(
+                "Search Ranking",
+                ["rising", "top"],
+                horizontal=True,
+                key=f"{gt_platform}_gt_kind",
+            )
+        with rk2:
+            gt_item = st.radio(
+                "Item Type",
+                ["queries", "topics"],
+                horizontal=True,
+                key=f"{gt_platform}_gt_item",
+            )
+        rel_df = get_google_trends_related(
+            db_path, search_kind=gt_kind, item_type=gt_item, scope=gt_scope, platform=gt_platform
+        )
+        if not rel_df.empty:
+            fig_rel = px.bar(
+                rel_df.head(20),
+                x="search_interest",
+                y="term",
+                color="increase_label",
+                orientation="h",
+                title=f"{label} {gt_scope} Google Trends: {gt_kind.title()} Related {gt_item.title()} (Top 20)",
+            )
+            fig_rel.update_yaxes(autorange="reversed")
+            st.plotly_chart(fig_rel, use_container_width=True)
+            st.dataframe(rel_df, use_container_width=True)
 
 
 with tab_yt:
@@ -1049,102 +1210,14 @@ with tab_meta_reports:
 
 
 with tab_trends:
-    st.subheader("Google Trends Search Interest (India & Worldwide, 2021–2026)")
+    st.subheader("Google Trends Search Interest (IG & FB)")
     st.info(
-        "**Data Basis Notice — Google Trends:** Metrics here represent **normalized Google Search Interest (0–100)** "
-        "and **Regional Interest Share (%) across 36 Indian States/UTs** comparing `food`, `music`, `technology`, "
-        "`travel`, `beauty`, `fashion`, `comedy`, and `fitness` (`data/google_trends_results/`). Kept separate "
-        "from social media video views and Meta quarterly reports."
+        "**Data Basis Notice — Google Trends:** Normalized **Google Search Interest (0–100)** and "
+        "**Regional Share (%)** across categories (`food`, `music`, `technology`, `travel`, `beauty`, "
+        "`fashion`, `comedy`, `fitness`) from CSV exports under `data/google_trends_results/`, organized by platform."
     )
-
-    gt1, gt2, gt3 = st.columns(3)
-    with gt1:
-        gt_scope = st.radio("Google Trends Scope", ["India", "Worldwide"], horizontal=True, key="gt_scope")
-    tf_opts = ["5 Years (2021-2026)", "1 Year (2025-2026)"] if gt_scope == "India" else ["5 Years (2021-2026)"]
-    with gt2:
-        gt_tf = st.selectbox("Timeframe", tf_opts, index=0, key="gt_tf")
-    yr_opts_gt = (
-        ["All Years", 2026, 2025]
-        if gt_tf.startswith("1 Year")
-        else ["All Years", 2026, 2025, 2024, 2023, 2022, 2021]
-    )
-    with gt3:
-        gt_year_sel = st.selectbox("Filter Year", yr_opts_gt, index=0, key="gt_year")
-    gt_yr_arg = None if gt_year_sel == "All Years" else int(gt_year_sel)
-
-    ts_df = get_google_trends_timeseries(db_path, scope=gt_scope, timeframe=gt_tf, year=gt_yr_arg)
-    cat_sum_df = get_google_trends_category_summary(db_path, scope=gt_scope, timeframe=gt_tf, year=gt_yr_arg)
-
-    if ts_df.empty:
-        st.warning("No Google Trends records loaded for this selection.")
-    else:
-        top_c1 = str(cat_sum_df.iloc[0]["category"]) if not cat_sum_df.empty else "N/A"
-        top_avg1 = float(cat_sum_df.iloc[0]["avg_search_interest"]) if not cat_sum_df.empty else 0.0
-        top_c2 = str(cat_sum_df.iloc[1]["category"]) if len(cat_sum_df) > 1 else "N/A"
-        top_avg2 = float(cat_sum_df.iloc[1]["avg_search_interest"]) if len(cat_sum_df) > 1 else 0.0
-        peak_row = cat_sum_df.sort_values("peak_search_interest", ascending=False).iloc[0]
-
-        gk1, gk2, gk3, gk4 = st.columns(4)
-        gk1.metric("#1 Searched Category", top_c1, delta=f"Avg index {top_avg1:.1f}/100")
-        gk2.metric("#2 Searched Category", top_c2, delta=f"Avg index {top_avg2:.1f}/100")
-        gk3.metric("Highest Single Peak", str(peak_row["category"]), delta=f"Peak {peak_row['peak_search_interest']:.0f}")
-        gk4.metric("Periods Analyzed", f"{int(cat_sum_df['periods_count'].max()):,}")
-
-        st.markdown(f"### 1. Category Search Interest Over Time ({gt_scope} · {gt_tf})")
-        gtc1, gtc2 = st.columns([2, 1])
-        with gtc1:
-            fig_gt_line = px.line(
-                ts_df,
-                x="dt",
-                y="interest_score",
-                color="category",
-                title=f"Google Trends Search Interest Over Time ({gt_scope} · {gt_tf})",
-            )
-            st.plotly_chart(fig_gt_line, use_container_width=True)
-        with gtc2:
-            fig_gt_bar = px.bar(
-                cat_sum_df,
-                x="category",
-                y="avg_search_interest",
-                color="peak_search_interest",
-                title=f"Average & Peak Search Interest ({gt_scope} · {gt_year_sel})",
-            )
-            st.plotly_chart(fig_gt_bar, use_container_width=True)
-        st.dataframe(cat_sum_df, use_container_width=True)
-
-        if gt_scope == "India":
-            reg_df = get_google_trends_regions(db_path, timeframe=gt_tf, scope="India")
-            if not reg_df.empty:
-                st.divider()
-                st.markdown(f"### 2. India State & UT Interest Breakdown ({gt_tf} · {reg_df['region'].nunique()} States/UTs)")
-                reg_pivot = reg_df.pivot(index="region", columns="category", values="share_pct").fillna(0)
-                fig_reg_heat = px.imshow(
-                    reg_pivot,
-                    text_auto=True,
-                    aspect="auto",
-                    height=850,
-                    title=f"India State/UT Search Share (%) by Category ({gt_tf})",
-                )
-                st.plotly_chart(fig_reg_heat, use_container_width=True)
-                st.dataframe(reg_pivot.reset_index(), use_container_width=True)
-
-        st.divider()
-        st.markdown("### 3. India Related Rising & Top Searches (Past 12 Months, 2025–2026)")
-        rk1, rk2 = st.columns(2)
-        with rk1:
-            gt_kind = st.radio("Search Ranking", ["rising", "top"], horizontal=True, key="gt_kind")
-        with rk2:
-            gt_item = st.radio("Item Type", ["queries", "topics"], horizontal=True, key="gt_item")
-        rel_df = get_google_trends_related(db_path, search_kind=gt_kind, item_type=gt_item, scope="India")
-        if not rel_df.empty:
-            fig_rel = px.bar(
-                rel_df.head(20),
-                x="search_interest",
-                y="term",
-                color="increase_label",
-                orientation="h",
-                title=f"India Google Trends: {gt_kind.title()} Related {gt_item.title()} (Top 20)",
-            )
-            fig_rel.update_yaxes(autorange="reversed")
-            st.plotly_chart(fig_rel, use_container_width=True)
-            st.dataframe(rel_df, use_container_width=True)
+    gt_tab_ig, gt_tab_fb = st.tabs(["IG", "FB"])
+    with gt_tab_ig:
+        _render_google_trends_platform("instagram")
+    with gt_tab_fb:
+        _render_google_trends_platform("facebook")

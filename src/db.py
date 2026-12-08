@@ -171,6 +171,7 @@ CREATE TABLE IF NOT EXISTS official_meta_platform_insights (
 );
 
 CREATE TABLE IF NOT EXISTS google_trends_timeseries (
+    platform VARCHAR NOT NULL DEFAULT 'instagram',
     scope VARCHAR NOT NULL,
     timeframe VARCHAR NOT NULL,
     dt DATE NOT NULL,
@@ -178,20 +179,22 @@ CREATE TABLE IF NOT EXISTS google_trends_timeseries (
     category VARCHAR NOT NULL,
     interest_score DOUBLE NOT NULL,
     source_file VARCHAR NOT NULL,
-    PRIMARY KEY (scope, timeframe, dt, category)
+    PRIMARY KEY (platform, scope, timeframe, dt, category)
 );
 
 CREATE TABLE IF NOT EXISTS google_trends_regions (
+    platform VARCHAR NOT NULL DEFAULT 'instagram',
     scope VARCHAR NOT NULL,
     timeframe VARCHAR NOT NULL,
     region VARCHAR NOT NULL,
     category VARCHAR NOT NULL,
     share_pct DOUBLE NOT NULL,
     source_file VARCHAR NOT NULL,
-    PRIMARY KEY (scope, timeframe, region, category)
+    PRIMARY KEY (platform, scope, timeframe, region, category)
 );
 
 CREATE TABLE IF NOT EXISTS google_trends_related (
+    platform VARCHAR NOT NULL DEFAULT 'instagram',
     scope VARCHAR NOT NULL,
     timeframe VARCHAR NOT NULL,
     search_kind VARCHAR NOT NULL,
@@ -200,7 +203,7 @@ CREATE TABLE IF NOT EXISTS google_trends_related (
     search_interest DOUBLE NOT NULL,
     increase_label VARCHAR,
     source_file VARCHAR NOT NULL,
-    PRIMARY KEY (scope, timeframe, search_kind, item_type, term)
+    PRIMARY KEY (platform, scope, timeframe, search_kind, item_type, term)
 );
 """
 
