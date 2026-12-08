@@ -18,6 +18,7 @@ from src.analytics.queries import (
     get_meta_performance_summary,
     get_meta_top_items,
     get_platform_summary,
+    get_platform_years,
     get_ranked_content_comparison,
     get_sample_comments,
     get_scitech_top_items,
@@ -121,17 +122,39 @@ def _render_platform_tab(platform_name: str) -> None:
         "Shares, and Format comparison (Reels vs. Long Video vs. Image/Carousel Posts)."
     )
 
-    scope_sel = st.radio(
-        f"{label} Scope",
-        ["world", "india"],
-        horizontal=True,
-        key=f"{platform_name}_scope",
-    )
+    ctrl_col1, ctrl_col2 = st.columns([1, 1])
+    with ctrl_col1:
+        scope_sel = st.radio(
+            f"{label} Scope",
+            ["world", "india"],
+            horizontal=True,
+            key=f"{platform_name}_scope",
+        )
+    available_years = get_platform_years(db_path, platform=platform_name, scope=scope_sel)
+    year_options: list[str | int] = ["All Years"] + available_years
+    with ctrl_col2:
+        year_sel = st.selectbox(
+            f"{label} Year",
+            year_options,
+            index=0,
+            key=f"{platform_name}_year",
+        )
+    year_arg: int | None = None if year_sel == "All Years" else int(year_sel)
+    year_label = "All Years" if year_arg is None else str(year_arg)
+    if available_years:
+        st.caption(
+            f"Available {label} years in DB ({scope_sel.title()}): "
+            + ", ".join(str(y) for y in available_years)
+        )
 
-    fmt_df = get_meta_performance_summary(db_path, platform=platform_name, scope=scope_sel, group_by="format")
-    cat_df = get_meta_performance_summary(db_path, platform=platform_name, scope=scope_sel, group_by="category")
+    fmt_df = get_meta_performance_summary(
+        db_path, platform=platform_name, scope=scope_sel, group_by="format", year=year_arg
+    )
+    cat_df = get_meta_performance_summary(
+        db_path, platform=platform_name, scope=scope_sel, group_by="category", year=year_arg
+    )
     cat_fmt_df = get_meta_performance_summary(
-        db_path, platform=platform_name, scope=scope_sel, group_by="category_format"
+        db_path, platform=platform_name, scope=scope_sel, group_by="category_format", year=year_arg
     )
 
     if fmt_df.empty:
@@ -159,7 +182,7 @@ def _render_platform_tab(platform_name: str) -> None:
         k4.metric("Reels Share of Views", f"{reels_view_pct:.1f}%")
     k5.metric("Posts & Reels", f"{p_items:,}")
 
-    st.markdown(f"### 1. Format Winner: Reels vs. Video vs. Image/Carousel Posts ({scope_sel.title()})")
+    st.markdown(f"### 1. Format Winner: Reels vs. Video vs. Image/Carousel Posts ({scope_sel.title()} · {year_label})")
     f_ch1, f_ch2 = st.columns(2)
     with f_ch1:
         fig_fmt_eng = px.bar(
@@ -183,7 +206,7 @@ def _render_platform_tab(platform_name: str) -> None:
         st.plotly_chart(fig_fmt_views, use_container_width=True)
     st.dataframe(fmt_df, use_container_width=True)
 
-    st.markdown(f"### 2. Category Performance: Views & Total Engagement ({scope_sel.title()})")
+    st.markdown(f"### 2. Category Performance: Views & Total Engagement ({scope_sel.title()} · {year_label})")
     c_ch1, c_ch2 = st.columns(2)
     with c_ch1:
         fig_cat_views = px.bar(
@@ -225,10 +248,12 @@ def _render_platform_tab(platform_name: str) -> None:
         horizontal=True,
         key=f"{platform_name}_sort",
     )
-    top_meta_df = get_meta_top_items(db_path, platform=platform_name, scope=scope_sel, sort_by=meta_sort, limit=50)
+    top_meta_df = get_meta_top_items(
+        db_path, platform=platform_name, scope=scope_sel, sort_by=meta_sort, year=year_arg, limit=50
+    )
     st.dataframe(top_meta_df, use_container_width=True)
 
-    cr_meta_df = get_top_creators(db_path, scope=scope_sel, platform=platform_name, limit=25)
+    cr_meta_df = get_top_creators(db_path, scope=scope_sel, platform=platform_name, year=year_arg, limit=25)
     if not cr_meta_df.empty:
         fig_cr_meta = px.bar(
             cr_meta_df.head(15),
@@ -236,7 +261,7 @@ def _render_platform_tab(platform_name: str) -> None:
             y="total_likes" if meta_sort == "likes" else "total_views",
             color="unified_category",
             hover_data=["total_views", "total_likes", "total_comments", "content_items"],
-            title=f"{label}: Top Creators ({scope_sel.title()})",
+            title=f"{label}: Top Creators ({scope_sel.title()} · {year_label})",
         )
         st.plotly_chart(fig_cr_meta, use_container_width=True)
         st.dataframe(cr_meta_df, use_container_width=True)

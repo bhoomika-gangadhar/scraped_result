@@ -21,6 +21,7 @@ from src.analytics.queries import (
     get_meta_performance_summary,
     get_meta_top_items,
     get_platform_summary,
+    get_platform_years,
     get_ranked_content_comparison,
     get_scitech_topic_stats,
     get_top_creators,
@@ -477,3 +478,18 @@ def test_historical_creators_and_scitech_topics(tmp_path: Path):
     assert set(yc_df["cohort"].unique()) >= {"Most Viewed", "Most Liked", "Most Engaged"}
     yw_df = get_yearly_cohort_winners(db_path, scope="india", top_n=None)
     assert set(yw_df["published_year"].tolist()) == {2023, 2025}
+
+    ig_years = get_platform_years(db_path, platform="instagram", scope="india")
+    assert ig_years == [2025]
+    meta_fmt_2025 = get_meta_performance_summary(
+        db_path, platform="instagram", scope="india", group_by="format", year=2025
+    )
+    assert int(meta_fmt_2025["items_count"].sum()) >= 1
+    meta_fmt_empty = get_meta_performance_summary(
+        db_path, platform="instagram", scope="india", group_by="format", year=2020
+    )
+    assert meta_fmt_empty.empty
+    meta_top_2025 = get_meta_top_items(db_path, platform="instagram", scope="india", year=2025)
+    assert not meta_top_2025.empty
+    cr_2025 = get_top_creators(db_path, scope="india", platform="instagram", year=2025)
+    assert not cr_2025.empty

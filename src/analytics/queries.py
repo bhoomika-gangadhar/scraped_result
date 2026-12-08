@@ -287,10 +287,11 @@ def _build_scope_where(
     scope: str = "world",
     platform: str | None = None,
     continent: str | None = None,
-) -> tuple[str, list[str]]:
+    year: int | None = None,
+) -> tuple[str, list]:
     """Build WHERE clause and parameters for india, continent, or world scopes."""
     filters: list[str] = []
-    params: list[str] = []
+    params: list = []
     if scope == "india":
         filters.append("country_code = 'IN'")
     elif continent and continent.lower() != "all":
@@ -301,7 +302,34 @@ def _build_scope_where(
         filters.append("platform = ?")
         params.append(platform.lower())
 
+    if year is not None:
+        filters.append("published_year = ?")
+        params.append(int(year))
+
     return ("WHERE " + " AND ".join(filters)) if filters else "", params
+
+
+def get_platform_years(
+    db_path: Path,
+    platform: str,
+    scope: str = "world",
+    continent: str | None = None,
+) -> list[int]:
+    """Return sorted descending list of published years available for a platform and scope."""
+    where_sql, params = _build_scope_where(scope=scope, platform=platform, continent=continent)
+    extra = "published_year IS NOT NULL"
+    where_full = f"{where_sql} AND {extra}" if where_sql else f"WHERE {extra}"
+    sql = f"""
+    SELECT DISTINCT published_year
+    FROM vw_content_enriched
+    {where_full}
+    ORDER BY published_year DESC;
+    """
+    with get_connection(db_path, read_only=True) as con:
+        df = con.execute(sql, params).df()
+    if df.empty:
+        return []
+    return [int(y) for y in df["published_year"].tolist()]
 
 
 def get_trending_vs_most_viewed_summary(
@@ -656,9 +684,10 @@ def get_top_creators(
     platform: str | None = None,
     continent: str | None = None,
     country_code: str | None = None,
+    year: int | None = None,
     limit: int = 50,
 ) -> pd.DataFrame:
-    """Return top creators ranked by total viewership, filterable by geography, category, and platform."""
+    """Return top creators ranked by total viewership, filterable by geography, category, platform, and year."""
     filters: list[str] = ["COALESCE(NULLIF(creator_name, ''), 'Unknown') <> 'Unknown'"]
     params: list[Any] = []
 
@@ -677,6 +706,9 @@ def get_top_creators(
     if category and category.lower() != "all":
         filters.append("unified_category = ?")
         params.append(category)
+    if year is not None:
+        filters.append("published_year = ?")
+        params.append(int(year))
 
     where_sql = "WHERE " + " AND ".join(filters)
     sql = f"""
@@ -889,9 +921,10 @@ def get_meta_performance_summary(
     scope: str = "world",
     group_by: str = "format",
     continent: str | None = None,
+    year: int | None = None,
 ) -> pd.DataFrame:
     """Analyze Meta (Facebook/Instagram) by Views, Likes, Comments, Shares, and Format."""
-    where_sql, params = _build_scope_where(scope=scope, platform=platform, continent=continent)
+    where_sql, params = _build_scope_where(scope=scope, platform=platform, continent=continent, year=year)
     geo_col = (
         "continent AS region"
         if scope == "continent"
@@ -967,10 +1000,11 @@ def get_meta_top_items(
     scope: str = "world",
     sort_by: str = "engagement",
     continent: str | None = None,
+    year: int | None = None,
     limit: int = 50,
 ) -> pd.DataFrame:
     """Return top Facebook or Instagram items sorted by views, likes, comments, shares, or engagement."""
-    where_sql, params = _build_scope_where(scope=scope, platform=platform, continent=continent)
+    where_sql, params = _build_scope_where(scope=scope, platform=platform, continent=continent, year=year)
     sort_map = {
         "views": "views DESC, (likes + comments_count + shares) DESC",
         "likes": "likes DESC, views DESC",
